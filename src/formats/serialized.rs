@@ -38,16 +38,49 @@ fn plain(
 
 pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
     let value = subject.value;
-    if let Some(finding) = php(value) {
-        return Some(plain(
-            "php",
-            "PHP serialized object",
-            Confidence::Likely,
-            finding,
-            value.len(),
-        ));
+    if let Some(candidate) = php_candidate(value, value.len()) {
+        return Some(candidate);
     }
     let bytes = bytes_of(value)?;
+    if let Some(text) = std::str::from_utf8(&bytes)
+        .ok()
+        .filter(|text| text.len() >= 8)
+        && let Some(candidate) = php_candidate(text, bytes.len())
+    {
+        return Some(candidate);
+    }
+    if bytes.starts_with(&[0x1f, 0x8b]) {
+        let inner = gunzip(&bytes)?;
+        let mut candidate = classify(&inner)?;
+        candidate.title = format!("{}, compressed with gzip", candidate.title);
+        return Some(candidate);
+    }
+    classify(&bytes)
+}
+
+fn php_candidate(text: &str, size: usize) -> Option<Candidate> {
+    let finding = php(text)?;
+    let title = if finding.id == "SP-PHP-OBJECT" {
+        "PHP serialized object"
+    } else {
+        "PHP serialized array"
+    };
+    Some(plain("php", title, Confidence::Likely, finding, size))
+}
+
+fn gunzip(bytes: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+    let flags = *bytes.get(3)?;
+    if flags != 0 || bytes.len() < 18 {
+        return None;
+    }
+    let body = &bytes[10..bytes.len() - 8];
+    match super::inflate_raw(body) {
+        super::Inflated::Bytes(out) => Some(out),
+        _ => None,
+    }
+}
+
+fn classify(bytes: &[u8]) -> Option<Candidate> {
     if bytes.starts_with(&JAVA) {
         return Some(plain(
             "java",
@@ -77,9 +110,10 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
         ));
     }
     if bytes.last() == Some(&b'.')
-        && PICKLE_TEXT_STARTS
+        && (PICKLE_TEXT_STARTS
             .iter()
             .any(|start| bytes.starts_with(start))
+            || module_line(bytes))
     {
         return Some(plain(
             "pickle",
@@ -111,6 +145,20 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
     None
 }
 
+/// Protocol 0 of pickle starts a global as `c`, a module, a line end.
+fn module_line(bytes: &[u8]) -> bool {
+    bytes.first() == Some(&b'c')
+        && bytes[1..bytes.len().min(48)]
+            .iter()
+            .position(|byte| *byte == b'\n')
+            .is_some_and(|end| {
+                end > 2
+                    && bytes[1..=end]
+                        .iter()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"_.\n".contains(byte))
+            })
+}
+
 fn bytes_of(value: &str) -> Option<Zeroizing<Vec<u8>>> {
     if value
         .get(..8)
@@ -123,14 +171,28 @@ fn bytes_of(value: &str) -> Option<Zeroizing<Vec<u8>>> {
 }
 
 pub(super) fn php(value: &str) -> Option<Finding> {
-    let object = value.starts_with("O:") && value.contains(":\"") && value.ends_with('}');
-    if object {
+    let text = value.trim();
+    let shaped = (text.starts_with("O:") || text.starts_with("a:"))
+        && text.as_bytes().get(2).is_some_and(u8::is_ascii_digit)
+        && text.ends_with('}');
+    if !shaped {
+        return None;
+    }
+    let has_object = text.contains("O:")
+        && text
+            .as_bytes()
+            .windows(4)
+            .any(|window| window[0] == b'O' && window[1] == b':' && window[2].is_ascii_digit());
+    if has_object {
         Some(Finding::weak(
             "SP-PHP-OBJECT",
             "a serialized PHP object: unserialize() on a value that anybody can change lets the sender build objects of their choice",
         ))
     } else {
-        None
+        Some(Finding::weak(
+            "SP-UNSIGNED-READABLE",
+            "a serialized PHP array: it is readable, nothing in it signs it, and unserialize() on a value that anybody can change is not safe to rely on. If another cookie or header signs it, this does not apply",
+        ))
     }
 }
 
@@ -144,7 +206,10 @@ mod tests {
             value,
             name: None,
             scheme: None,
-            context: Context { now: 0 },
+            context: Context {
+                now: 0,
+                reveal: true,
+            },
         })
     }
 

@@ -224,21 +224,29 @@ fn same(left: &[u8], right: &[u8]) -> bool {
             == 0
 }
 
-const ITSDANGEROUS_SALTS: [&str; 2] = ["cookie-session", "itsdangerous"];
-const DJANGO_SALTS: [&str; 4] = [
+const ITSDANGEROUS_SALTS: &[&str] = &["cookie-session", "itsdangerous", "itsdangerous.Signer"];
+const DJANGO_SALTS: &[&str] = &[
     "django.core.signing",
     "django.contrib.sessions.backends.signed_cookies",
     "django.contrib.messages",
     "django.core.signing.Signer",
+    "django.core.signing.TimestampSigner",
 ];
+
+/// What `--known-secrets` tries, in words, for the output.
+pub const TRIED: &str = "the salts and key derivations that itsdangerous, Flask, Starlette, Django (signing, sessions in cookies, messages, signed cookies named like the cookie) and Express use by default";
+
+fn checks(mac: Mac, key: &[u8], message: &[u8], signature: &[u8]) -> bool {
+    hmac_with(mac, key, message).is_some_and(|expected| same(&expected, signature))
+}
 
 fn matches(verifier: &Verifier, secret: &str) -> bool {
     let key = secret.as_bytes();
     let message = verifier.message.as_slice();
     let mac = verifier.mac;
+    let signature: &[u8] = &verifier.signature;
     match verifier.scheme {
-        Scheme::Jwt | Scheme::Express => hmac_with(mac, key, message)
-            .is_some_and(|expected| same(&expected, &verifier.signature)),
+        Scheme::Jwt | Scheme::Express => checks(mac, key, message, signature),
         Scheme::Itsdangerous => ITSDANGEROUS_SALTS.iter().any(|salt| {
             let hmac_key = hmac_with(mac, key, salt.as_bytes());
             let mut concatenated = Zeroizing::new(salt.as_bytes().to_vec());
@@ -248,18 +256,27 @@ fn matches(verifier: &Verifier, secret: &str) -> bool {
             [hmac_key, Some(concat_key)]
                 .into_iter()
                 .flatten()
-                .any(|derived| {
-                    hmac_with(mac, &derived, message)
-                        .is_some_and(|expected| same(&expected, &verifier.signature))
+                .any(|derived| checks(mac, &derived, message, signature))
+        }),
+        Scheme::Django => {
+            let mut cookie_key = Zeroizing::new(b"django.http.cookies".to_vec());
+            cookie_key.extend_from_slice(key);
+            let keys: [&[u8]; 2] = [key, &cookie_key];
+            let mut salts: Vec<String> =
+                DJANGO_SALTS.iter().map(|salt| (*salt).to_owned()).collect();
+            if let Some(name) = verifier.name.as_deref() {
+                salts.push(name.to_owned());
+                salts.push(format!("django.http.cookies.v2:0:{name}"));
+            }
+            salts.iter().any(|salt| {
+                keys.iter().any(|secret_key| {
+                    let mut material = Zeroizing::new(format!("{salt}signer").into_bytes());
+                    material.extend_from_slice(secret_key);
+                    let derived = hash_with(mac, &material);
+                    checks(mac, &derived, message, signature)
                 })
-        }),
-        Scheme::Django => DJANGO_SALTS.iter().any(|salt| {
-            let mut material = Zeroizing::new(format!("{salt}signer").into_bytes());
-            material.extend_from_slice(key);
-            let derived = hash_with(mac, &material);
-            hmac_with(mac, &derived, message)
-                .is_some_and(|expected| same(&expected, &verifier.signature))
-        }),
+            })
+        }
     }
 }
 
@@ -291,12 +308,13 @@ mod tests {
     fn flask(secret: &str) -> Verifier {
         let message = b"eyJhIjoxfQ.azKJOA".to_vec();
         let derived = hmac_with(Mac::Sha1, secret.as_bytes(), b"cookie-session").unwrap();
-        let signature = hmac_with(Mac::Sha1, &derived, &message).unwrap().to_vec();
+        let signature = hmac_with(Mac::Sha1, &derived, &message).unwrap();
         Verifier {
             scheme: Scheme::Itsdangerous,
             mac: Mac::Sha1,
             message: Zeroizing::new(message),
             signature,
+            name: None,
         }
     }
 

@@ -1,0 +1,12 @@
+{"found": true, "kind": "itsdangerous default serializer", "value": "eyJhIjoxfQ.azLSwQ.qNLZNN7ILDTUXUNxuJdO0j6-cgs"}
+{"found": true, "kind": "itsdangerous TimestampSigner on url safe base64", "value": "eyJ1c2VyIjogImFsaWNlQGV4YW1wbGUuY29tIiwgIm4iOiAxfQ.azLSwQ.A1lIEMG-GcP-s5knIk63o8UQKUA"}
+{"found": true, "kind": "starlette session", "value": "eyJ1c2VyIjogImFsaWNlQGV4YW1wbGUuY29tIiwgIm4iOiAxfQ==.azLSwQ.syekAxFMDT9CvRPkSdqmi6t5fes"}
+{"found": false, "kind": "itsdangerous own salt", "value": "eyJhIjoxfQ.azLSwQ.fQm4aZ1xh_kKQGqVkZUoy_pKTjk"}
+{"found": true, "kind": "itsdangerous pickle", "value": "gASVCgAAAAAAAAB9lIwBYZRLAXMu.azLSwQ.2-Ark7X8qdm97SmLjU5GZBW3aeM"}
+{"found": true, "kind": "flask cookie-session salt", "value": "eyJhIjoxfQ.azLSwQ.qYM2RjzTSP1UT--lSZvZOYn1i6E"}
+{"found": true, "kind": "django TimestampSigner default salt", "value": "eyJhIjoxfQ:1xiI9R:JtQLFaRmdfGkNsSix4ppzch63ZaCktZ1xBq6r2sbncQ"}
+{"found": true, "kind": "django dumps default salt", "value": "eyJhIjoxfQ:1xiI9R:SBW_S4js0xtDiWWuqPJ7dij8dhoupMqzpzZL_HntpS4"}
+{"found": false, "kind": "django dumps own salt", "value": "eyJhIjoxfQ:1xiI9R:9ZHkujSv0m2r_tgzal790hlmW4Y3c-V5_LPI2eWRlR8"}
+{"found": true, "kind": "django messages cookie", "value": "WyJtIl0:1xiI9R:37Y98-H7_jAS5SgkBGfbYiDRkbvJyk-p-rbmZ4963kY"}
+{"found": true, "kind": "django signed cookie", "name": "pref", "value": "dark:1xiI9R:HcfgjKE5yr-hrBtEISSXyAHRtj97kQB3363mKbN7ogE"}
+{"found": true, "kind": "django session cookie salt", "value": "eyJhIjoxfQ:1xiI9R:3fn68znoNHn76rUUWCXVP8-b5X8yOMjiErSCl8IuWzw"}

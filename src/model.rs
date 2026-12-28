@@ -107,7 +107,9 @@ pub struct Verifier {
     pub scheme: Scheme,
     pub mac: Mac,
     pub message: Zeroizing<Vec<u8>>,
-    pub signature: Vec<u8>,
+    pub signature: Zeroizing<Vec<u8>>,
+    /// The name of the cookie, which Django uses as a salt for the cookies that it signs.
+    pub name: Option<String>,
 }
 
 pub struct Candidate {
@@ -166,4 +168,5 @@ impl Candidate {
 #[derive(Debug, Clone, Copy)]
 pub struct Context {
     pub now: i64,
+    pub reveal: bool,
 }

@@ -45,7 +45,8 @@ Rust: one static binary for people who are not going to install a language runti
 - Recognises the formats above, shows what is readable with personal data cut down and credentials hidden, times in words, and findings with a fixed identifier and a severity: `weak` is certain from what is visible and changes the exit code, `note` does not.
 - Judges the Set-Cookie line: Secure, HttpOnly, SameSite, the `__Host-` and `__Secure-` prefixes, Domain, lifetime, size.
 - For values that are only an id: length, characters, the most bits it could hold, and patterns.
-- `--known-secrets` tries a list of 176 secrets that are left in tutorials against the signature of Flask and itsdangerous, Django, Express and HS256, HS384 and HS512 tokens, for your own application only. A found secret is shown masked.
+- `--known-secrets` tries a list of 176 secrets that are left in tutorials against the signature of itsdangerous values, Django, Express and HS256, HS384 and HS512 tokens, with the default salts of those libraries, for your own application only. A found secret is shown masked, and proves the format.
+- By default the content of a value is shown as kinds and lengths. `--reveal` shows the content, cut down.
 - `--json`, one object per value, documented in `--help`.
 - Linux and macOS.
 
@@ -76,11 +77,11 @@ On the reference machine, an Apple M4 Max. `cargo bench` runs the measurements a
 | Input | Defended against |
 |---|---|
 | Arguments | Any argument that is not an option is refused without being repeated, because it may be the value. Error messages never repeat an argument, an option value or a file name |
-| Standard input and a file | At most 262,144 bytes, read straight into one buffer that is overwritten when the program is done. Not text, a NUL byte and more than 16 values are refused. A line that is not a Set-Cookie, Cookie or Authorization line is not read when the input holds one that is |
-| The terminal question | Echo, line editing by the terminal and the line limit of the terminal are switched off while it waits, and put back on every way out. Ctrl-C cancels with 130 |
+| Standard input and a file | At most 262,144 bytes, read straight into one buffer that is overwritten when the program is done. Not text, a NUL byte and more than 64 values are refused. A line that is not a Set-Cookie, Cookie or Authorization line is not read when the input holds one that is |
+| The terminal question | Echo, line editing by the terminal and the line limit of the terminal are switched off while it waits. The paste is read until the terminal has been silent for 0.2 seconds, so that a paste of several lines is not split between this program and the shell, and what is left is thrown away before the terminal is given back. Ctrl-C cancels with 130 |
 | The value itself | Cut into items, URL encoding undone at most twice, then every reader parses strictly and with limits: JSON at most 48 deep and 20,000 entries, Erlang terms at most 16 deep and 4,000 terms, zlib output at most 1 MiB, counts checked against the bytes that are left before anything is allocated. A value that is a serialized Java or Python object, or Ruby Marshal data, is recognised by its first bytes and never loaded. Nothing in a value is run, evaluated or fetched: a `jku` or `x5u` header is only reported |
 | Output | Every line goes through one cleaner: only printable ASCII leaves, everything else is written as `\u{...}`, so a name with escape codes, a line break or invisible characters cannot fool the reader. The JSON is ASCII too |
-| Secrets in output | Strings in a payload are cut down: an email address keeps its first letter and its domain, names and addresses keep one letter, anything that looks like a key or a token, or sits under a name such as password, token, sid or csrf, is replaced by its length. Nothing of the value itself is printed, and a secret from the built-in list is printed masked |
+| Secrets in output | Nothing of a value is printed: fields show their kind and length. With `--reveal` strings in a payload are cut down: an email address keeps its first letter and its domain, names and addresses keep one letter, anything that looks like a key or a token, or sits under a name such as password, token, sid or csrf, is replaced by its length. Nothing of the value itself is printed, and a secret from the built-in list is printed masked |
 | The process | No core dump (the limit is set to zero), a panic prints its place and nothing else, no log, no file is written and no configuration file is read |
 
 Out of scope: the terminal, the pipe and the kernel keep their own copies of what is typed or piped, and the program cannot overwrite those. Memory that the operating system swapped out. A process that can read the memory of this one.
@@ -93,6 +94,8 @@ Out of scope: the terminal, the pipe and the kernel keep their own copies of wha
 - **A hand written JSON reader.** It keeps repeated names, which programs read differently, and it stops at fixed limits.
 - **Names of cookies.** A name is printed when the line says that it is one. In a bare `a=b` it is only printed when it is a common cookie name, because it may be the first piece of a value.
 - **Not every cookie is a session.** A whole Cookie header or response holds `theme=dark` and `_ga=...` next to the session. A value that no format fits, under a name that does not look like a session, gets notes where a session cookie would get weak points. A line that deletes a cookie or has no value is not judged, because its flags do not matter.
+- **Not judged is not fine.** `0 weak points` is only said when the format is known for certain. Otherwise the answer says `not judged` and the exit code is 4, so that a value that was not understood cannot pass as one that was checked. A cookie whose name does not say that it is a session is judged as one that is not.
+- **Kinds and lengths, not content.** Content that is shown is a copy of what the user wanted to keep away from the screen. The user asks for it with `--reveal`.
 - **Time.** `--at` judges as of a given time, so that results do not depend on the clock.
 
 ## Deviations
@@ -107,6 +110,6 @@ Out of scope: the terminal, the pipe and the kernel keep their own copies of wha
 - 1,000 random values of the shapes of those formats are named by no format.
 - A marker value in every flow, with errors, shows up in no output and no file, and a test fails when the check is taken out.
 - A Linux container with no network and a trace of every network call of every flow shows none, and the trace shows a connection that is made on purpose.
-- A debugger at the exit of the process finds neither the value nor its decoded parts in memory, and finds them in a build where the overwriting is taken out.
+- A search of the memory of the process at its exit, in six cases, finds neither the value nor its decoded parts, and finds them in a build where the overwriting is taken out. Done on Linux only.
 - The zlib bomb, the deep JSON and the largest input are answered within the budgets.
 - Every option, exit code and JSON field is documented and has a test.

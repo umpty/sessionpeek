@@ -33,7 +33,7 @@ fn quickly(text: &str, arguments: &[&str]) -> crate::common::Run {
     let result = run(arguments, text);
     assert!(start.elapsed() < LIMIT, "took {:?}", start.elapsed());
     assert!(
-        matches!(result.code, Some(0..=3)),
+        matches!(result.code, Some(0..=4)),
         "{:?}\n{}",
         result.code,
         result.stderr

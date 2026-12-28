@@ -106,7 +106,7 @@ fn flask_cookies_are_read_as_the_framework_wrote_them() {
         let candidate = only(&report);
         assert_eq!(
             (candidate.format, candidate.confidence, candidate.protection),
-            ("flask", Confidence::Certain, Protection::Signed)
+            ("itsdangerous", Confidence::Certain, Protection::Signed)
         );
         assert_eq!(candidate.issued, row["issued"].as_i64());
         check_payload(candidate, &row["payload"]);
@@ -121,7 +121,7 @@ fn flask_cookies_of_itsdangerous_before_1_1_count_from_2011() {
     for row in rows("flask-old") {
         let report = one(&text(&row, "value"));
         let candidate = only(&report);
-        assert_eq!(candidate.format, "flask");
+        assert_eq!(candidate.format, "itsdangerous");
         assert_eq!(candidate.issued, row["issued"].as_i64());
         assert!(
             candidate
@@ -182,11 +182,19 @@ fn jwt_values_are_read_as_the_library_wrote_them() {
             ("jwt", Confidence::Certain)
         );
         let algorithm = text(&row, "alg");
-        assert!(
-            candidate.summary.contains(&format!("({algorithm})")),
-            "{}",
-            candidate.summary
-        );
+        if algorithm == "none" {
+            assert!(
+                candidate.summary.contains("NOT signed"),
+                "{}",
+                candidate.summary
+            );
+        } else {
+            assert!(
+                candidate.summary.contains(&format!("({algorithm})")),
+                "{}",
+                candidate.summary
+            );
+        }
         let claims = row["payload"].as_object().unwrap();
         let shown: BTreeSet<&str> = candidate
             .fields
@@ -328,14 +336,7 @@ fn cookie_parser_values_are_signed_text_or_json() {
         let candidate = only(&report);
         assert_eq!(candidate.format, "express");
         let json = text(&row, "value").starts_with("prefs=");
-        assert_eq!(
-            candidate.protection,
-            if json {
-                Protection::Signed
-            } else {
-                Protection::IdOnly
-            }
-        );
+        assert_eq!(candidate.protection, Protection::Signed);
         if json {
             assert_eq!(
                 candidate

@@ -38,7 +38,10 @@ fuzz_target!(|data: &[u8]| {
     };
     let secret = Secret::from_slice(value.as_bytes());
     if let Ok(parsed) = input::parse(&secret) {
-        let reports: Vec<_> = parsed.items.iter().map(|item| analyze(item, Context { now: 1_798_474_827 }, true)).collect();
+        let reports: Vec<_> = parsed.items.iter().map(|item| analyze(item, Context {
+                now: 1_798_474_827,
+                reveal: true,
+            }, true)).collect();
         let _ = report::text(&reports, 0);
         let _ = report::json(&reports);
     }

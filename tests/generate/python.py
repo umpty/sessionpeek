@@ -23,7 +23,7 @@ def payload(i):
 def write(name, rows):
     with open(os.path.join(OUT, name + ".jsonl"), "w") as f:
         for row in rows:
-            f.write(json.dumps(row, sort_keys=True) + "\n")
+            f.write(json.dumps(row, sort_keys=True, default=lambda value: value.decode()) + "\n")  # lgtm[py/clear-text-storage-sensitive-data]
 
 
 def flask_rows():
@@ -67,7 +67,7 @@ def django_rows():
     from django.test import override_settings
     rows = []
     for i in range(100):
-        secret = "secret" if i % 10 == 0 else f"fake-django-key-{i}"
+        secret = "secret" if i % 10 in (0, 5) else f"fake-django-key-{i}"
         data = payload(i)
         data["flashes"] = None
         data.pop("_flashes", None)
@@ -94,6 +94,38 @@ def django_rows():
                          "payload": json.loads(json.dumps(payload(i))), "issued_near": int(time.time()),
                          "algorithm": "sha1"})
     return rows, plain
+
+
+def known_rows():
+    import itsdangerous
+    from itsdangerous import TimestampSigner, URLSafeTimedSerializer
+    import django
+    from django.conf import settings
+    from django.core import signing
+    from django.test import override_settings
+
+    rows = []
+    secret = "secret"
+    body = json.dumps({"user": "alice@example.com", "n": 1})
+    std = base64.b64encode(body.encode()).decode()
+    url = base64.urlsafe_b64encode(body.encode()).decode().rstrip("=")
+    rows.append({"kind": "itsdangerous default serializer", "value": URLSafeTimedSerializer(secret).dumps({"a": 1}), "found": True})
+    rows.append({"kind": "itsdangerous TimestampSigner on url safe base64", "value": TimestampSigner(secret).sign(url).decode(), "found": True})
+    rows.append({"kind": "starlette session", "value": TimestampSigner(secret).sign(std).decode(), "found": True})
+    rows.append({"kind": "itsdangerous own salt", "value": URLSafeTimedSerializer(secret, salt="my-own-salt").dumps({"a": 1}), "found": False})
+    rows.append({"kind": "itsdangerous pickle", "value": URLSafeTimedSerializer(secret, serializer=pickle).dumps({"a": 1}), "found": True})
+    rows.append({"kind": "flask cookie-session salt", "value": URLSafeTimedSerializer(secret, salt="cookie-session", signer_kwargs={"key_derivation": "hmac", "digest_method": __import__("hashlib").sha1}).dumps({"a": 1}), "found": True})
+    with override_settings(SECRET_KEY=secret):
+        rows.append({"kind": "django TimestampSigner default salt", "value": signing.TimestampSigner().sign_object({"a": 1}), "found": True})
+        rows.append({"kind": "django dumps default salt", "value": signing.dumps({"a": 1}), "found": True})
+        rows.append({"kind": "django dumps own salt", "value": signing.dumps({"a": 1}, salt="my-own-salt"), "found": False})
+        rows.append({"kind": "django messages cookie", "value": signing.get_cookie_signer(salt="django.contrib.messages").sign_object(["m"], compress=False), "found": True})
+        from django.http import HttpResponse
+        response = HttpResponse()
+        response.set_signed_cookie("pref", "dark")
+        rows.append({"kind": "django signed cookie", "value": response.cookies["pref"].value, "name": "pref", "found": True})
+        rows.append({"kind": "django session cookie salt", "value": signing.dumps({"a": 1}, salt="django.contrib.sessions.backends.signed_cookies"), "found": True})
+    return rows
 
 
 def jwt_rows():
@@ -168,6 +200,7 @@ if __name__ == "__main__":
     d, plain = django_rows()
     write("django", d)
     write("django-plain", plain)
+    write("known", known_rows())
     write("jwt", jwt_rows() + hand_rows())
     write("jwe", jwe_rows())
     write("pickle", pickle_rows())

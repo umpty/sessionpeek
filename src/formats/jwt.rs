@@ -26,7 +26,10 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
     if parts.len() == 5 {
         return encrypted(&header, &parts);
     }
-    let algorithm = header.get("alg")?.text()?;
+    let algorithm = header.get("alg").and_then(Json::text);
+    if header.get("alg").is_none() && header.get("typ").and_then(Json::text) != Some("JWT") {
+        return None;
+    }
     let signature = b64::decode(parts[2], Alphabet::Either);
     if parts[0].contains(['+', '/', '=']) || parts[1].contains(['+', '/', '=']) {
         return signed(subject, &header, algorithm, &parts, signature, true);
@@ -37,17 +40,30 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
 fn signed(
     subject: &Subject,
     header: &Json,
-    algorithm: &str,
+    algorithm: Option<&str>,
     parts: &[&str],
     signature: Option<Zeroizing<Vec<u8>>>,
     standard_alphabet: bool,
 ) -> Option<Candidate> {
     let context = subject.context;
-    let shown_algorithm = text::name(algorithm);
-    let mut candidate = Candidate::new("jwt", "JWT", Confidence::Certain, Protection::Signed)
-        .summary(format!(
+    let shown_algorithm = text::name(algorithm.unwrap_or("none"));
+    let unsigned = algorithm.is_none_or(|name| name.eq_ignore_ascii_case("none"))
+        || signature.as_ref().is_some_and(|bytes| bytes.is_empty());
+    let mut candidate = if unsigned {
+        Candidate::new(
+            "jwt",
+            "JWT without a signature",
+            Confidence::Certain,
+            Protection::Plain,
+        )
+        .summary(
+            "NOT signed and NOT encrypted: anybody can read it, and anybody can make one like it",
+        )
+    } else {
+        Candidate::new("jwt", "JWT", Confidence::Certain, Protection::Signed).summary(format!(
             "signed ({shown_algorithm}), NOT encrypted: anybody who has it can read this"
-        ));
+        ))
+    };
     let payload_bytes = b64::decode(parts[1], Alphabet::Either)?;
     let parsed = parse_json(&payload_bytes);
     too_deep_fact(&mut candidate, &parsed);
@@ -89,7 +105,7 @@ fn signed(
     }
 
     if let Some(claims) = &claims {
-        attach(&mut candidate, claims);
+        attach(&mut candidate, claims, context.reveal);
         candidate
             .fields
             .retain(|field| !matches!(field.name.as_str(), "exp" | "nbf" | "iat"));
@@ -106,14 +122,15 @@ fn signed(
         }
     }
 
-    if let (Some(signature), Some(mac)) = (signature, mac_for(algorithm))
+    if let (Some(signature), Some(mac)) = (signature, algorithm.and_then(mac_for))
         && !signature.is_empty()
     {
         candidate.verifier = Some(Verifier {
             scheme: Scheme::Jwt,
             mac,
             message: Zeroizing::new(format!("{}.{}", parts[0], parts[1]).into_bytes()),
-            signature: signature.to_vec(),
+            signature,
+            name: subject.name.map(str::to_owned),
         });
     }
     Some(candidate)
@@ -162,7 +179,15 @@ fn header_facts(candidate: &mut Candidate, header: &Json) {
     }
 }
 
-fn algorithm_findings(candidate: &mut Candidate, algorithm: &str, signature_length: Option<usize>) {
+fn algorithm_findings(
+    candidate: &mut Candidate,
+    algorithm: Option<&str>,
+    signature_length: Option<usize>,
+) {
+    let Some(algorithm) = algorithm else {
+        candidate.find(Finding::weak("SP-JWT-NO-ALG", "the header names no algorithm (it is missing or null): there is nothing to say how the token is signed, and a server that guesses may accept it unsigned"));
+        return;
+    };
     let shown = text::name(algorithm);
     if algorithm.eq_ignore_ascii_case("none") {
         candidate.find(Finding::weak(
@@ -188,9 +213,23 @@ fn algorithm_findings(candidate: &mut Candidate, algorithm: &str, signature_leng
             format!("{shown} uses one shared secret to sign and to check: whoever can check a token can make one, and a weak secret can be guessed from a single token"),
         ));
     }
+    let expected = match algorithm {
+        "HS256" => 32,
+        "HS384" => 48,
+        "HS512" => 64,
+        _ => 0,
+    };
+    if expected > 0
+        && let Some(length) = signature_length.filter(|length| *length > 0 && *length != expected)
+    {
+        candidate.find(Finding::note(
+            "SP-JWT-SIG-SHORT",
+            format!("the signature is {length} bytes and {shown} makes {expected}: the token may be cut, or the signature is not one"),
+        ));
+    }
     let known = [
         "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256",
-        "ES384", "ES512", "ES256K", "EdDSA",
+        "ES384", "ES512", "ES256K", "EdDSA", "Ed25519", "Ed448",
     ];
     if !known.contains(&algorithm) {
         candidate.find(Finding::note(
@@ -337,7 +376,10 @@ mod tests {
             value,
             name: None,
             scheme: None,
-            context: Context { now: NOW },
+            context: Context {
+                now: NOW,
+                reveal: true,
+            },
         })
         .unwrap()
     }
@@ -365,7 +407,14 @@ mod tests {
             .iter()
             .map(|finding| finding.id)
             .collect();
-        assert_eq!(ids, ["SP-JWT-SHARED-SECRET", "SP-READABLE-PERSONAL"]);
+        assert_eq!(
+            ids,
+            [
+                "SP-JWT-SHARED-SECRET",
+                "SP-JWT-SIG-SHORT",
+                "SP-READABLE-PERSONAL"
+            ]
+        );
     }
 
     #[test]
@@ -421,10 +470,13 @@ mod tests {
     fn a_header_without_alg_is_not_a_jwt() {
         assert!(
             detect(&Subject {
-                value: &token(r#"{"typ":"JWT"}"#, "{}", "c2ln"),
+                value: &token(r#"{"a":1}"#, "{}", "c2ln"),
                 name: None,
                 scheme: None,
-                context: Context { now: NOW }
+                context: Context {
+                    now: NOW,
+                    reveal: true
+                }
             })
             .is_none()
         );

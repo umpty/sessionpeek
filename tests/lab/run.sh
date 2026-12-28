@@ -3,7 +3,7 @@
 # need a debugger or a system call tracer: network.sh and wipe.sh. Needs Docker. Removes what it made.
 set -euo pipefail
 
-here=$(cd "$(dirname "$0")/../.." && pwd)
+here=${LAB_SOURCE:-$(cd "$(dirname "$0")/../.." && pwd)}
 name=sessionpeek-lab
 image=${LAB_IMAGE:-rust:1.100-trixie}
 trap '[ -n "${LAB_KEEP:-}" ] || docker rm -f "$name" > /dev/null 2>&1 || true' EXIT
@@ -24,6 +24,7 @@ docker exec "$name" cp /w/target/release/sessionpeek /lab/sessionpeek
 docker exec "$name" bash -c 'cp -r /w /wc && cd /wc && cat > src/nowipe.rs <<RS
 use std::ops::{Deref, DerefMut};
 
+#[derive(Clone, Debug)]
 pub struct Zeroizing<T>(T);
 
 impl<T> Zeroizing<T> {
