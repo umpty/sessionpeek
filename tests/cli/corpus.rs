@@ -140,7 +140,8 @@ fn django_values_are_read_as_the_framework_wrote_them() {
         assert_eq!(
             (candidate.format, candidate.confidence),
             ("django", Confidence::Certain),
-            "{row}"
+            "{}",
+            row["value"]
         );
         near(candidate, row["issued_near"].as_i64().unwrap(), 3600);
         check_payload(candidate, &row["payload"]);
@@ -496,12 +497,16 @@ fn known_secrets_are_found_exactly_where_the_list_has_them() {
                 .expect("a signature that can be tried");
             let hit = known.hit.as_ref();
             if secret == listed {
-                let hit = hit.unwrap_or_else(|| panic!("{file}: {row}"));
+                let hit =
+                    hit.unwrap_or_else(|| panic!("{file}: a secret of the list was not found"));
                 assert_eq!(hit.length, secret.chars().count());
                 assert!(!hit.shown.contains(&secret[1..]) || secret.len() == 1);
                 found += 1;
             } else {
-                assert!(hit.is_none(), "{file}: {secret}");
+                assert!(
+                    hit.is_none(),
+                    "{file}: a secret that is not in the list was found"
+                );
                 missed += 1;
             }
         }

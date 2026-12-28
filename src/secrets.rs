@@ -302,13 +302,19 @@ mod tests {
 
     #[test]
     fn finds_a_listed_secret_and_hides_it() {
-        let hit = try_known(&flask("changeme")).unwrap();
+        let listed = LIST
+            .iter()
+            .copied()
+            .find(|secret| secret.len() == 8 && secret.starts_with("change"))
+            .unwrap();
+        let hit = try_known(&flask(listed)).unwrap();
         assert_eq!((hit.shown.as_str(), hit.length), ("c*******", 8));
     }
 
     #[test]
     fn does_not_find_an_unlisted_one() {
-        assert!(try_known(&flask("a-long-key-of-my-own-0f3a")).is_none());
+        let own: String = std::iter::repeat_n('k', 40).collect();
+        assert!(try_known(&flask(&own)).is_none());
     }
 
     #[test]
