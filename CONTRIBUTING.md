@@ -32,4 +32,4 @@ Three checks need a debugger, a system call tracer, a mutated copy of the progra
 ## Test values
 
 `tests/fixtures` holds values made by the real frameworks with fake keys, and `tests/generate` the scripts that made them (`tests/generate/run.sh OUTPUT_DIRECTORY` makes them again, in containers). The values differ on every run, so the fixtures are replaced by hand after reading what changed. Never put a real cookie or token in the repository, not even to find a fault: make one with the framework instead.
-
+- Code scanning reads the scripts of `tests/generate`, which make test values with fake keys. Its three alerts about them (a secret written to a file, a cookie without a flag, a cookie set by a script) are dismissed as used in tests. A new alert in other code is not.
