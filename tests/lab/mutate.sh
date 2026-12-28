@@ -31,6 +31,9 @@ try() {
   if docker exec -w /w -e CARGO_BUILD_JOBS=3 -e CARGO_PROFILE_DEV_OPT_LEVEL=2 "$name" timeout -k 5 600 cargo test --quiet > "$log" 2>&1; then
     echo "SURVIVED: $file: $from"
     survived=1
+  elif grep -q "could not compile" "$log"; then
+    echo "NOT A MUTATION, it does not compile: $file: $from"
+    survived=1
   else
     echo "caught: $file: $from ($(grep -c 'FAILED' "$log") tests failed)"
   fi
@@ -41,11 +44,12 @@ try() {
 try src/cli.rs 'if !cli.values.is_empty() {' 'if false {'
 try src/cli.rs 'let _ = writeln!(\n        err,\n        "sessionpeek: wrong usage: {reason}.' 'let _ = writeln!(\n        err,\n        "{error} sessionpeek: wrong usage: {reason}.'
 try src/report.rs 'out.push_str(&text::clean(line, usize::MAX));' 'out.push_str(line);'
-try src/analyze.rs 'if unrecognised && name.as_deref().is_some_and(|name| !session_like(name)) {' 'if false {'
-try src/analyze.rs 'if deleted || item.value.is_empty() {' 'if false {'
+try src/analyze.rs '    if empty {
+        for candidate in candidates.iter_mut() {' '    if false {
+        for candidate in candidates.iter_mut() {'
 try src/content.rs 'if let Some(masked) = email(value) {' 'if let Some(masked) = None::<String> {'
-try src/content.rs 'if CREDENTIAL_WORDS.iter().any(|word| lower.contains(word)) || looks_like_token(value) {' 'if false {'
-try src/formats/mod.rs 'pub const INFLATE_LIMIT: usize = 1 << 20;' 'pub const INFLATE_LIMIT: usize = 1 << 40;'
+try src/content.rs 'let hidden = is_credential_key(&lower) ||' 'let hidden = false ||'
+try src/formats/mod.rs 'pub const INFLATE_LIMIT: usize = 1 << 20;' 'pub const INFLATE_LIMIT: usize = 1 << 27;'
 try src/json.rs 'pub const MAX_DEPTH: usize = 48;' 'pub const MAX_DEPTH: usize = 100_000_000;'
 try src/formats/etf.rs 'const MAX_DEPTH: usize = 16;' 'const MAX_DEPTH: usize = 100_000_000;'
 try src/input.rs 'pub const MAX_INPUT: usize = 256 * 1024;' 'pub const MAX_INPUT: usize = 64 * 1024 * 1024;'
@@ -73,8 +77,8 @@ try src/formats/opaque.rs '} else if version <= 2 {' '} else if version < 2 {'
 try src/secrets.rs '    "django.contrib.sessions.backends.signed_cookies",' ''
 try src/secrets.rs '"itsdangerous.Signer"]' ']'
 try src/input.rs 'let _ = termios::tcflush(self.fd, termios::QueueSelector::IFlush);' ''
-try src/input.rs 'const SILENCE_TENTHS: u8 = 2;' 'const SILENCE_TENTHS: u8 = 0;'
-try src/input.rs '&& SCHEMES.iter().any(|known| known.eq_ignore_ascii_case(scheme))' '&& false'
+try src/input.rs 'const SILENCE_TENTHS: u8 = 5;' 'const SILENCE_TENTHS: u8 = 0;'
+try src/input.rs '        && SCHEMES\n            .iter()\n            .any(|known| known.eq_ignore_ascii_case(scheme))' '        && false'
 try src/analyze.rs 'if other && !empty {' 'if false {'
 try src/analyze.rs '    empty
         || other
@@ -83,4 +87,6 @@ try src/analyze.rs '    empty
 try src/content.rs '|| looks_like_token(value) || looks_like_secret(value);' '|| looks_like_token(value);'
 try src/content.rs 'if length > 40 || looks_like_token(key) || key.contains' 'if length > 4000 || key.contains'
 try src/formats/mod.rs 'candidate.confidence = candidate.confidence.min(Confidence::Likely);' ''
+try src/input.rs 'b"\x1b[201~" => break '"'"'read Ok(()),' 'b"\x1b[201~" => {}'
+try src/input.rs 'if !timed && !pasting && !value.is_empty() {' 'if !timed && !value.is_empty() {'
 exit $survived

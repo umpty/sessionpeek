@@ -224,8 +224,8 @@ fn same(left: &[u8], right: &[u8]) -> bool {
             == 0
 }
 
-const ITSDANGEROUS_SALTS: [&str; 3] = ["cookie-session", "itsdangerous", "itsdangerous.Signer"];
-const DJANGO_SALTS: [&str; 5] = [
+const ITSDANGEROUS_SALTS: &[&str] = &["cookie-session", "itsdangerous", "itsdangerous.Signer"];
+const DJANGO_SALTS: &[&str] = &[
     "django.core.signing",
     "django.contrib.sessions.backends.signed_cookies",
     "django.contrib.messages",

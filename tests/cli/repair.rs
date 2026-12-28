@@ -106,12 +106,24 @@ fn paste_in_pieces(pieces: &[(&str, u64)]) -> String {
 }
 
 #[test]
-fn a_paste_that_comes_in_pieces_is_read_to_its_end_and_never_reaches_the_shell() {
+fn a_marked_paste_that_comes_in_pieces_is_read_to_its_end_and_never_reaches_the_shell() {
     let marker = "SECRETzebra9988776655TOKEN";
     let transcript = paste_in_pieces(&[
-        ("HTTP/1.1 200 OK\n", 150),
-        (&format!("Set-Cookie: sid={marker}; Path=/\n"), 0),
+        ("\x1b[200~HTTP/1.1 200 OK\n", 800),
+        (&format!("Set-Cookie: sid={marker}; Path=/\n\x1b[201~"), 0),
     ]);
+    assert!(!transcript.contains(marker), "{transcript}");
+    assert!(!transcript.contains("not found"), "{transcript}");
+    assert!(transcript.contains("cookie sid"), "{transcript}");
+}
+
+#[test]
+fn a_paste_without_marks_of_several_lines_is_read_to_its_end_and_never_reaches_the_shell() {
+    let marker = "SECRETzebra9988776655TOKEN";
+    let transcript = paste_in_pieces(&[(
+        &format!("HTTP/1.1 200 OK\nSet-Cookie: sid={marker}; Path=/\n"),
+        0,
+    )]);
     assert!(!transcript.contains(marker), "{transcript}");
     assert!(!transcript.contains("not found"), "{transcript}");
     assert!(transcript.contains("cookie sid"), "{transcript}");

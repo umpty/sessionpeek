@@ -98,7 +98,7 @@ impl Drop for Restore<'_> {
 }
 
 /// How long the terminal has to be silent before a paste counts as finished.
-const SILENCE_TENTHS: u8 = 2;
+const SILENCE_TENTHS: u8 = 5;
 
 /// Asks for a paste on the terminal and shows nothing of what is typed or pasted. The paste is read until the
 /// terminal has been silent for a moment, and what is left is thrown away before the terminal is given back.
@@ -116,11 +116,13 @@ pub fn ask(prompt: &str) -> Result<Secret, InputError> {
         .map_err(|error| InputError::Unreadable(io::Error::from(error).kind()))?;
     let _restore = Restore { original, fd };
     let mut err = io::stderr();
-    let _ = write!(err, "{prompt}");
+    let _ = write!(err, "\x1b[?2004h{prompt}");
     let _ = err.flush();
     let mut value = Zeroizing::new(Vec::with_capacity(MAX_INPUT + 1));
     let mut chunk = Zeroizing::new([0u8; 4096]);
     let mut timed = false;
+    let mut pasting = false;
+    let mut escape: Vec<u8> = Vec::new();
     let outcome = 'read: loop {
         let count = match rustix::io::read(fd, &mut chunk[..]) {
             Ok(0) => break Ok(()),
@@ -129,6 +131,18 @@ pub fn ask(prompt: &str) -> Result<Secret, InputError> {
             Err(error) => break Err(InputError::Unreadable(io::Error::from(error).kind())),
         };
         for &byte in &chunk[..count] {
+            if byte == 0x1b || !escape.is_empty() {
+                escape.push(byte);
+                if escape.len() >= 3 && (0x40..=0x7e).contains(&byte) || escape.len() > 8 {
+                    match escape.as_slice() {
+                        b"\x1b[200~" => pasting = true,
+                        b"\x1b[201~" => break 'read Ok(()),
+                        _ => {}
+                    }
+                    escape.clear();
+                }
+                continue;
+            }
             match byte {
                 3 => break 'read Err(InputError::Cancelled),
                 4 => break 'read Ok(()),
@@ -136,7 +150,7 @@ pub fn ask(prompt: &str) -> Result<Secret, InputError> {
                     if value.last().is_some_and(|last| *last != b'\n') {
                         value.push(b'\n');
                     }
-                    if !timed && !value.is_empty() {
+                    if !timed && !pasting && !value.is_empty() {
                         timed = true;
                         let mut waiting = quiet.clone();
                         waiting.special_codes[SpecialCodeIndex::VMIN] = 0;
@@ -154,7 +168,7 @@ pub fn ask(prompt: &str) -> Result<Secret, InputError> {
             }
         }
     };
-    let _ = writeln!(err);
+    let _ = writeln!(err, "\x1b[?2004l");
     outcome.map(|()| Secret::from_slice(&value))
 }
 
