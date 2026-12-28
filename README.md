@@ -14,19 +14,135 @@ Linux and macOS:
 curl -fsSL https://raw.githubusercontent.com/umpty/install/main/install.sh | sh -s -- sessionpeek
 ```
 
-Windows:
-
-```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/umpty/install/main/install.ps1))) -Name sessionpeek
-```
-
 Run the same command again to update. With Homebrew: `brew install umpty/tap/sessionpeek` and `brew upgrade`.
 
 ## Usage
 
+Copy the Set-Cookie line from the developer tools of the browser, or a cookie or token from your application, and pipe it in:
+
 ```sh
-sessionpeek
+pbpaste | sessionpeek
 ```
+
+```
+cookie session (Set-Cookie)
+Flask session (itsdangerous), signed, NOT encrypted: anybody who has it can read this
+  user_id 4711, email a***@example.com, role admin
+  signature HMAC-SHA1
+  made 2026-12-28 16:07 UTC
+  Flask accepts it for 31 days by default, here until 2027-01-28 16:07 UTC (in 30 days); the application can set another time
+Set-Cookie: HttpOnly present, Secure missing, SameSite=Lax, name without __Host-
+  no Expires or Max-Age: the browser drops it when it closes, most browsers may restore it
+  Path=/
+1 weak point, 2 notes
+  weak SP-COOKIE-SECURE: Secure is missing: the browser also sends this cookie over plain HTTP, where anybody on the network can read it
+  note SP-READABLE-PERSONAL: personal data in a value that anybody holding it can read: email
+  note SP-COOKIE-PREFIX: the name has no __Host- prefix: another site of the same domain can set a cookie with this name
+Not known:
+  whether the server checks the signature at all
+  whether the server enforces the time, and refuses the value after sign out
+  whether the signing secret is guessable: --known-secrets tries a short list, for your own application only
+```
+
+On a terminal, `sessionpeek` asks for the value and shows nothing of what is pasted. From a file: `sessionpeek --file headers.txt`. The input can be a bare value, a `Set-Cookie`, `Cookie` or `Authorization` line, or a whole response: the lines that are none of those are not read, and the output says how many.
+
+A value that is only an id says what it can say about the id:
+
+```
+$ echo 'Set-Cookie: __Host-sid=kF3x9Qm2LpA8vR7tYw1ZcB5n; Path=/; Secure; HttpOnly; SameSite=Lax' | sessionpeek
+cookie __Host-sid (Set-Cookie)
+Unknown format (a guess), no known format matches: nothing about the content can be said
+  the value has 24 characters of letters and digits (at most 142 bits, if every character were random)
+  as base64 it is 18 bytes starting 90 5d f1
+  a single value cannot show whether it is random: only that it is too small, or has a pattern
+Set-Cookie: HttpOnly present, Secure present, SameSite=Lax, name with __Host-
+  no Expires or Max-Age: the browser drops it when it closes, most browsers may restore it
+  Path=/
+0 weak points, 0 notes
+Not known:
+  what the value is for and whether the server trusts it
+  whether the value is random: one value cannot show that
+```
+
+More:
+
+```sh
+sessionpeek --file response-headers.txt --json
+pbpaste | sessionpeek --known-secrets
+pbpaste | sessionpeek --at 2026-12-20T14:02:00Z
+```
+
+`sessionpeek --help` describes every option, every exit code and every JSON field. `sessionpeek completions <shell>` prints a completion script and `sessionpeek man` the manual page.
+
+### What it recognises
+
+| Format | Says |
+|---|---|
+| JWT (RFC 7519) | claims, times, algorithm, and the faults of RFC 8725: `none`, no signature, a time written in milliseconds, names that occur twice, a header that names the key, no `iss` or `aud` |
+| JWE | only the header, as that is all there is |
+| Flask, itsdangerous | payload, also when compressed, time, also from before itsdangerous 1.1 |
+| Django `signing` and sessions in cookies | payload, time, the hash |
+| Express, cookie-signature, cookie-session | a signed id or JSON, and the `.sig` cookie of cookie-session |
+| Rails | the envelope of a signed cookie with its purpose and end, an encrypted cookie (AES-GCM, and AES-CBC of before 5.2), Ruby objects |
+| Laravel | the encrypted envelope and its cipher |
+| Phoenix and Plug | signed sessions and tokens with their time, encrypted ones |
+| ASP.NET Core | Data Protection values and the id of the key |
+| Java, Python pickle, PHP objects, Ruby Marshal | recognised by their first bytes, never loaded, and weak |
+| JSON, base64 of JSON | readable by everybody, unsigned |
+| HTTP Basic | weak, and the password is never shown |
+| Anything else | length, characters, the most bits it can hold, a UUID version, patterns |
+
+How sure it is stands next to the name: certain when the structure and the content inside check out, likely when only the structure does, and a guess when only the shape fits. When two formats fit it lists both. A value that no format fits is called unknown, and that is a result too.
+
+### What it shows of the content
+
+Personal data is cut down: an email address keeps its first letter and its domain, names, phone numbers and addresses keep a letter. Anything that looks like a key, a token or an identifier, or sits under a name such as `password`, `sid` or `csrf_token`, is replaced by its length. The value itself is never printed, in whole or in part, and neither is a password in an `Authorization: Basic` line. Control characters, escape codes and invisible characters in what a value holds are written as `\u{...}`, so they cannot change what the terminal shows.
+
+### Weak points and notes
+
+A **weak point** is certain from what is visible, and gives exit code 1: `alg` `none`, a signature that is empty, a token that never ends, a name twice in the token, a secret from the list, a serialized Java or Python object, an id of fewer than 64 bits or with a pattern, and in a Set-Cookie line a missing `Secure`, a missing `HttpOnly` (not on a cookie named like a CSRF token), `SameSite=None` without `Secure`, a `__Host-` name that the browser would refuse, a cookie above 4096 bytes. A **note** is advice, such as a missing `SameSite` or a name without a prefix, and never changes the exit code. Every finding has an identifier such as `SP-JWT-NONE` that stays the same.
+
+It never says that a value is safe. What cannot be seen from the value is listed under `Not known`: whether the server checks the signature at all, whether it enforces the time, whether sign out ends the session, how the secret was chosen. Without a Set-Cookie line the flags and the lifetime of the cookie are listed there too.
+
+### `--known-secrets`
+
+Tries 176 secrets that are left in tutorials and defaults (`secret`, `changeme`, `keyboard cat`, `your-256-bit-secret`) against the signature of Flask and itsdangerous values, Django signed values, Express cookies and HS256, HS384 and HS512 tokens. It is meant for your own application, and is off unless asked for. A secret that is found is printed masked, as `s*****`, with its length. When none is found it says how many it tried and that this says nothing about the strength of the secret. It makes values never, and tries nothing else: no word list, no other formats.
+
+### Exit codes
+
+| Code | Means |
+|---|---|
+| 0 | no weak point in what can be seen |
+| 1 | at least one weak point |
+| 2 | wrong usage, or the value was given as an argument |
+| 3 | nothing could be read: empty, larger than 262,144 bytes, not text, more than 16 values, unreadable |
+| 101 | internal error: the place is printed, the input never |
+| 130 | cancelled with Ctrl-C at the question |
+
+## What it does with the value
+
+The value is a secret and is treated like one.
+
+- It is read from standard input, from a file or from a question that shows nothing, and never from an argument. An argument is refused with an explanation, and is not repeated in the message: it would already be in the process list and in the shell history.
+- Nothing is sent. The program has no code to open a connection, and `tests/lab/network.sh` runs it on every value of the test corpus in a Linux container without a network, under a system call tracer, which shows no network call.
+- Nothing is written to disk and nothing is logged. The core dump limit is set to zero, so a crash leaves no copy, and a panic prints where it happened and nothing of the input. A test runs every flow with every kind of failure and searches all output and all files for pieces of the value.
+- The buffers that hold the value and what is decoded from it are overwritten before the program ends. `tests/lab/wipe.sh` stops the program at its last system call, searches its whole memory for the value and its decoded parts, and finds none, and finds them in a build with the overwriting taken out. The terminal, the pipe and the kernel keep their own copies, which the program cannot reach.
+- A value can be made to stall a program: compressed data that grows a thousand times, JSON nested 100,000 deep, an Erlang term that claims four billion entries. Everything is read with limits and is answered within the budgets below. Serialized Java and Python objects are recognised by their first bytes and never loaded.
+
+### Test values
+
+`tests/fixtures` holds over a thousand values made by the real frameworks with keys of our own, and the truth that the framework wrote down when it made them: Flask 3 and itsdangerous 0.24, Django 6, PyJWT, jwcrypto, Express with express-session, cookie-session and cookie-parser, Rails 8 in both formats, Laravel 13, Plug and Phoenix, ASP.NET Core 10, and the serializers of Java and Python. `tests/generate` has the scripts that made them. A test reads each value and compares the answer with that truth. Another gives 1,000 random values of the shapes of these formats and expects that none of them is named a format. A format that this tool recognises but that was never made by the real framework in this corpus is not claimed.
+
+## Speed
+
+Measured by `cargo bench` on an Apple M4 Max while other work kept the load average at about 35, so these are the numbers of a busy machine:
+
+| | Median | Slowest 1 percent |
+|---|---|---|
+| start (`--version`), 200 runs | 13 ms | 216 ms |
+| one cookie with `--known-secrets`, 200 runs | 24 ms | 202 ms |
+
+The hostile inputs, best of five: a zlib stream of 100 MiB that holds zeros 288 ms, JSON nested 150,000 deep 17 ms, and the largest input of 262,144 bytes 40 ms. The largest resident memory of those three is 4 MiB. The budget for the slowest 1 percent of starts is 50 ms, measured on a quiet machine, and has not been measured yet.
 
 ## Development
 
@@ -34,7 +150,7 @@ sessionpeek
 make check
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). `cargo bench` measures the budgets in [docs/brief.md](docs/brief.md). `tests/lab/run.sh` runs the network and memory checks in a container.
 
 ## License
 

@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Takes each safety check out on purpose and expects the test suite to fail. Runs in a container, because a
+# missing limit makes an endless loop or a stack overflow. Needs Docker. Removes what it made.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")/../.." && pwd)
+name=sessionpeek-mutate
+image=${LAB_IMAGE:-rust:1.100-trixie}
+trap 'docker rm -f "$name" > /dev/null 2>&1 || true' EXIT
+docker rm -f "$name" > /dev/null 2>&1 || true
+docker run -d --name "$name" --cpus 3 --memory 2g --pids-limit 1024 "$image" sleep 7200 > /dev/null
+docker exec "$name" mkdir -p /w
+for path in Cargo.toml Cargo.lock rust-toolchain.toml clippy.toml deny.toml src benches tests; do
+  docker cp "$here/$path" "$name:/w/$path"
+done
+docker exec -w /w -e CARGO_BUILD_JOBS=3 "$name" cargo test --no-run --quiet
+
+survived=0
+log=${TMPDIR:-/tmp}/umpty-sessionpeek-mutation.log
+
+# try FILE TEXT_TAKEN_OUT TEXT_PUT_IN: the test suite has to fail
+try() {
+  local file=$1 from=$2 to=$3
+  docker exec -w /w "$name" cp "$file" /tmp/original
+  if ! docker exec -w /w -e FROM="$from" -e TO="$to" "$name" perl -0pi -e 'BEGIN { $f = $ENV{FROM}; $t = $ENV{TO}; $f =~ s/\\n/\n/g; $t =~ s/\\n/\n/g } $n += s/\Q$f\E/$t/; END { exit($n ? 0 : 3) }' "$file"; then
+    echo "NOT APPLIED: $file: $from"
+    survived=1
+    return
+  fi
+  if docker exec -w /w -e CARGO_BUILD_JOBS=3 "$name" timeout -k 5 900 cargo test --quiet > "$log" 2>&1; then
+    echo "SURVIVED: $file: $from"
+    survived=1
+  else
+    echo "caught: $file: $from ($(grep -c 'FAILED' "$log") tests failed)"
+  fi
+  docker exec -w /w "$name" cp /tmp/original "$file"
+}
+
+try src/cli.rs 'if !cli.values.is_empty() {' 'if false {'
+try src/cli.rs 'let _ = writeln!(\n        err,\n        "sessionpeek: wrong usage: {reason}.' 'let _ = writeln!(\n        err,\n        "{error} sessionpeek: wrong usage: {reason}.'
+try src/report.rs 'out.push_str(&text::clean(line, usize::MAX));' 'out.push_str(line);'
+try src/content.rs 'if let Some(masked) = email(value) {' 'if let Some(masked) = None::<String> {'
+try src/content.rs 'if CREDENTIAL_WORDS.iter().any(|word| lower.contains(word)) || looks_like_token(value) {' 'if false {'
+try src/formats/mod.rs 'pub const INFLATE_LIMIT: usize = 1 << 20;' 'pub const INFLATE_LIMIT: usize = 1 << 40;'
+try src/json.rs 'pub const MAX_DEPTH: usize = 48;' 'pub const MAX_DEPTH: usize = 100_000_000;'
+try src/formats/etf.rs 'const MAX_DEPTH: usize = 16;' 'const MAX_DEPTH: usize = 100_000_000;'
+try src/input.rs 'pub const MAX_INPUT: usize = 256 * 1024;' 'pub const MAX_INPUT: usize = 64 * 1024 * 1024;'
+try src/cli.rs 'rustix::process::setrlimit(rustix::process::Resource::Core, none).is_ok()' 'true'
+try src/input.rs 'quiet.local_modes.remove(LocalModes::ECHO | LocalModes::ICANON | LocalModes::ISIG);' 'quiet.local_modes.remove(LocalModes::ICANON | LocalModes::ISIG);'
+try src/secrets.rs 'format!("{first}{}", "*".repeat(length - 1))' 'secret.to_owned()'
+try src/cli.rs 'if reports.iter().any(|report| analyze::weak_count(report) > 0) {' 'if false {'
+try src/report.rs 'if !report.not_known.is_empty() {' 'if false {'
+try src/cookie.rs 'if !attributes.secure {\n        findings.push(Finding::weak(\n            "SP-COOKIE-SECURE",' 'if false {\n        findings.push(Finding::weak(\n            "SP-COOKIE-SECURE",'
+try src/formats/jwt.rs 'if algorithm.eq_ignore_ascii_case("none") {' 'if algorithm == "none" {'
+try src/formats/serialized.rs 'if bytes.starts_with(&JAVA) {' 'if false {'
+try src/formats/mod.rs 'if found.iter().any(|candidate| candidate.confidence == Confidence::Certain) {' 'if false {'
+try src/formats/rails.rs 'if iv.len() != 12 || tag.len() != 16 || data.is_empty() {' 'if false {'
+try src/formats/itsdangerous.rs '(true, _) => Confidence::Likely,\n        (false, _) => Confidence::Guess,' '(true, _) | (false, _) => Confidence::Likely,'
+try src/formats/django.rs '(true, false) => ("Django signed value (signed cookie or TimestampSigner)", Confidence::Guess),' '(true, false) => ("Django signed value (signed cookie or TimestampSigner)", Confidence::Certain),'
+try src/formats/jwt.rs 'candidate.fields.retain(|field| !matches!(field.name.as_str(), "exp" | "nbf" | "iat"));' ''
+exit $survived

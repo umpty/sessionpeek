@@ -1,0 +1,61 @@
+---
+source: tests/cli/usage.rs
+expression: "String::from_utf8(output.stdout).unwrap()"
+---
+Tells what a session cookie or token is, what others can read in it and what is
+weak, without sending it anywhere
+
+Usage: sessionpeek [OPTIONS]
+       sessionpeek <COMMAND>
+
+Commands:
+  completions  Print the completion script for a shell
+  man          Print the manual page
+  help         Print this message or the help of the given subcommand(s)
+
+Options:
+      --file <PATH>    Read the value from this file, or from standard input for
+                       -
+      --json           Write one JSON object per value
+      --known-secrets  Try a short list of known secrets, for your own
+                       application only
+      --at <TIME>      Judge as of this time: Unix seconds or
+                       2026-12-20T14:02:00Z
+  -h, --help           Print help
+  -V, --version        Print version
+
+The value is read from standard input, from a file or from a question that shows
+nothing, and never from an argument: arguments show in the process list and in
+the shell history. A whole Set-Cookie, Cookie or Authorization line is read too.
+Nothing is sent anywhere, and the program has no code to open a connection.
+
+Examples:
+  pbpaste | sessionpeek
+  sessionpeek --file response-headers.txt --json
+  pbpaste | sessionpeek --known-secrets
+
+Exit codes:
+  0    no weak point found in what can be seen
+  1    at least one weak point
+  2    wrong usage, or the value was given as an argument
+  3    nothing could be read: empty, too large, not text, unreadable
+  101  internal error
+  130  cancelled with Ctrl-C at the question
+
+--json writes one object per value on one line:
+  schema        1. Fields are added, never renamed or removed within a version
+  source        set-cookie, cookie, authorization or value
+  name          cookie name, or null
+  scheme        scheme of an Authorization line, or null
+  size          bytes of name and value as written
+  url_decoded   how many times URL encoding was undone: 0, 1 or 2
+  candidates    format, title, confidence (certain, likely, guess), protection
+                (signed, encrypted, plain, id, unknown), summary, fields (name,
+                value; personal data cut down, credentials hidden), personal,
+                facts, issued and expires (Unix seconds or null), findings
+  cookie        status and facts of the Set-Cookie line, or null
+  known_secrets tried, found and, when found, shown (masked) and length, or null
+  findings      id, severity (weak or note) and text, for what is certain or
+                likely: a weak point changes the exit code, a note does not
+  weak, notes   the counts of findings
+  not_known     what the value cannot show

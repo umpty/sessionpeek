@@ -1,0 +1,30 @@
+[package]
+name = "sessionpeek-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+
+[dependencies.sessionpeek]
+path = ".."
+
+[workspace]
+
+[[bin]]
+name = "any_bytes"
+path = "fuzz_targets/any_bytes.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "wrapped"
+path = "fuzz_targets/wrapped.rs"
+test = false
+doc = false
+bench = false
