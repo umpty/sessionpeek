@@ -73,10 +73,15 @@ fn prints_completions_and_the_manual_page() {
 }
 
 #[test]
-fn a_hardened_cookie_with_a_long_id_has_no_weak_point_and_the_exit_code_says_so() {
+fn a_hardened_cookie_with_a_long_id_is_not_judged_and_the_exit_code_says_so() {
     let result = run(&[], HARD_COOKIE);
-    assert_eq!(result.code, Some(0), "{}", result.stdout);
-    assert!(result.stdout.contains("0 weak points"));
+    assert_eq!(result.code, Some(4), "{}", result.stdout);
+    assert!(result.stdout.contains("not judged"), "{}", result.stdout);
+    assert!(
+        !result.stdout.contains("0 weak points"),
+        "{}",
+        result.stdout
+    );
     assert!(result.stdout.contains("Not known:"));
 }
 
@@ -158,10 +163,10 @@ fn nothing_to_read_is_exit_code_3() {
         &[0xff, 0xfe, 0x00],
     );
     assert_eq!(result.code, Some(3));
-    let many = "a.b.c\n".repeat(17);
+    let many = "a.b.c\n".repeat(65);
     let result = run(&[], &many);
     assert_eq!(result.code, Some(3));
-    assert!(result.stderr.contains("more than 16"));
+    assert!(result.stderr.contains("more than 64"));
 }
 
 #[test]
@@ -245,7 +250,8 @@ fn basic_credentials_are_weak_and_the_password_is_never_shown() {
     let result = run(&[], "Authorization: Basic YWxpY2U6aHVudGVyMi1wYXNzd29yZA==");
     assert_eq!(result.code, Some(1));
     assert!(
-        result.stdout.contains("SP-BASIC") && result.stdout.contains("a***"),
+        result.stdout.contains("SP-BASIC")
+            && result.stdout.contains("user name text (5 characters)"),
         "{}",
         result.stdout
     );
@@ -385,7 +391,7 @@ fn a_cookie_that_is_not_known_to_be_a_session_is_not_called_weak() {
     let strong = "kF3x9Qm2LpA8vR7tYw1ZcB5n";
     let header = format!("Cookie: theme=dark; lang=en; _ga=GA1.2.1234.5678; __Host-sid={strong}\n");
     let result = run(&[], &header);
-    assert_eq!(result.code, Some(0), "{}", result.stdout);
+    assert_eq!(result.code, Some(4), "{}", result.stdout);
     assert!(
         result
             .stdout
@@ -393,7 +399,7 @@ fn a_cookie_that_is_not_known_to_be_a_session_is_not_called_weak() {
         "{}",
         result.stdout
     );
-    assert!(result.stdout.contains("0 weak points"), "{}", result.stdout);
+    assert!(!result.stdout.contains("weak SP-"), "{}", result.stdout);
     let result = run(&[], "Set-Cookie: theme=dark; Path=/");
     assert_eq!(result.code, Some(0), "{}", result.stdout);
     assert!(

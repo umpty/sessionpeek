@@ -2,6 +2,11 @@
 
 use std::fmt::Write as _;
 
+/// A lower case copy that is overwritten when it is dropped: names and values are pieces of what must not stay in memory.
+pub fn lower(text: &str) -> zeroize::Zeroizing<String> {
+    zeroize::Zeroizing::new(text.to_ascii_lowercase())
+}
+
 pub fn clean(text: &str, limit: usize) -> String {
     let mut out = String::new();
     for (count, character) in text.chars().enumerate() {

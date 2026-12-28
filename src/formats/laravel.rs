@@ -54,7 +54,10 @@ mod tests {
                 value,
                 name: None,
                 scheme: None,
-                context: Context { now: 0 }
+                context: Context {
+                    now: 0,
+                    reveal: true
+                }
             })
             .is_none()
         );

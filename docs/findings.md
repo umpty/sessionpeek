@@ -22,6 +22,7 @@ Every finding has a fixed identifier, a severity and a text. The identifier and 
 | SP-ID-PATTERN | weak | An id that repeats itself or counts up |
 | SP-ID-SHORT | weak | An id that holds at most 63 bits |
 | SP-ID-TIME | weak | An id of digits that is a Unix time of the last years |
+| SP-ID-UUID-NIL | weak | A UUID of zeros or of one digit repeated |
 | SP-ID-UUID-TIME | weak | A version 1 or 2 UUID, made of the time and the machine |
 | SP-ID-UUID-V7 | note | A version 7 UUID, which starts with the time |
 | SP-ID-UUID-VERSION | note | A UUID of another version than 1, 2, 4 or 7 |
@@ -41,12 +42,15 @@ Every finding has a fixed identifier, a severity and a text. The identifier and 
 | SP-JWT-NO-ISS-AUD | note | No `iss` or no `aud` claim |
 | SP-JWT-NO-SIG | weak | The signature is empty or not valid base64url, and the algorithm is not `none` |
 | SP-JWT-NO-TYP | note | No `typ` in the header |
+| SP-JWT-NO-ALG | weak | The header names no algorithm, or a null one |
 | SP-JWT-NONE | weak | The algorithm is `none`, in any spelling |
 | SP-JWT-SHARED-SECRET | note | An HMAC algorithm: one shared secret signs and checks |
+| SP-JWT-SIG-SHORT | note | An HMAC signature that is not as long as the algorithm makes it |
 | SP-MARSHAL | weak | Ruby Marshal data, as a guess |
 | SP-PHP-OBJECT | weak | A serialized PHP object |
 | SP-PICKLE | weak | A pickled Python object |
 | SP-RAILS-CBC | note | The older AES-CBC form of a Rails cookie |
 | SP-RAILS-MARSHAL | note | A signed Rails cookie that holds Ruby Marshal data |
 | SP-READABLE-PERSONAL | note | Personal data in a value that anybody holding it can read |
+| SP-UNSIGNED-READABLE | weak | Text, JSON or a PHP array that anybody can read and change, with nothing that signs it |
 | SP-SECRET-KNOWN | weak | The signing secret is in the list of `--known-secrets` |

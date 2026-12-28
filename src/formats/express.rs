@@ -32,7 +32,7 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
         too_deep_fact(&mut candidate, &parsed);
         candidate.summary = "signed, NOT encrypted: anybody who has it can read this".into();
         if let Parsed::Json(json) = &parsed {
-            attach(&mut candidate, json);
+            attach(&mut candidate, json, subject.context.reveal);
         } else {
             candidate.fact("the value after j: is not JSON");
         }
@@ -41,14 +41,17 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
             candidate.title = "Express session id (express-session)".into();
         }
         let analysis = opaque::analyze(inner);
-        candidate.protection = Protection::IdOnly;
-        candidate.summary = "signed id: the session data is kept on the server, the id itself says nothing about the user".into();
-        candidate.fact(format!("the id has {}", analysis.describe()));
-        candidate
-            .findings
-            .extend(opaque::findings(&analysis, inner));
-        if !named && !analysis.looks_random_id() {
-            let shown = content::masked_text(inner);
+        if named || analysis.looks_random_id() {
+            candidate.protection = Protection::IdOnly;
+            candidate.summary = "signed id: the session data is kept on the server, and the id itself holds nothing of it".into();
+            candidate.fact(format!("the id has {}", analysis.describe()));
+            candidate
+                .findings
+                .extend(opaque::findings(&analysis, inner));
+        } else {
+            "signed, NOT encrypted: anybody who has it can read this"
+                .clone_into(&mut candidate.summary);
+            let shown = content::masked_text(inner, subject.context.reveal);
             candidate.fact(format!("the signed text is {shown}"));
         }
     }
@@ -56,7 +59,8 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
         scheme: Scheme::Express,
         mac: Mac::Sha256,
         message: Zeroizing::new(inner.as_bytes().to_vec()),
-        signature: signature.to_vec(),
+        signature,
+        name: subject.name.map(str::to_owned),
     });
     candidate.fact("no time inside: the server decides how long it is valid");
     Some(candidate)
@@ -72,7 +76,10 @@ mod tests {
             value,
             name,
             scheme: None,
-            context: Context { now: 0 },
+            context: Context {
+                now: 0,
+                reveal: true,
+            },
         })
     }
 

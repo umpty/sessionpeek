@@ -77,9 +77,9 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
         too_deep_fact(&mut candidate, parsed);
     }
     match parsed {
-        Some(Parsed::Json(json)) => attach(&mut candidate, &json),
+        Some(Parsed::Json(json)) => attach(&mut candidate, &json, subject.context.reveal),
         _ if decoded.is_none() => {
-            let shown = content::masked_text(body);
+            let shown = content::masked_text(body, subject.context.reveal);
             candidate.fact(format!("the signed text is {shown}"));
         }
         _ => candidate
@@ -96,7 +96,8 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
         scheme: Scheme::Django,
         mac,
         message: Zeroizing::new(before_signature.as_bytes().to_vec()),
-        signature: signature.to_vec(),
+        signature,
+        name: subject.name.map(str::to_owned),
     });
     Some(candidate)
 }
@@ -111,7 +112,10 @@ mod tests {
             value,
             name: None,
             scheme: None,
-            context: Context { now: 1_798_474_827 },
+            context: Context {
+                now: 1_798_474_827,
+                reveal: true,
+            },
         })
     }
 

@@ -33,12 +33,20 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
         .strip_prefix('.')
         .map_or((false, value), |rest| (true, rest));
     let parts: Vec<&str> = rest.split('.').collect();
-    if !(2..=3).contains(&parts.len()) || parts.iter().any(|part| !b64::is_url_safe(part)) {
+    let first_ok = if compressed {
+        b64::is_url_safe(parts[0])
+    } else {
+        parts[0].len() >= 2 && b64::decode(parts[0], Alphabet::Either).is_some()
+    };
+    if !(2..=3).contains(&parts.len())
+        || !first_ok
+        || parts[1..].iter().any(|part| !b64::is_url_safe(part))
+    {
         return None;
     }
     let signature = b64::decode(parts[parts.len() - 1], Alphabet::Url)?;
     let (algorithm, mac) = digest(signature.len())?;
-    let payload = b64::decode(parts[0], Alphabet::Url)?;
+    let payload = b64::decode(parts[0], Alphabet::Either)?;
     let stamp = if parts.len() == 3 {
         let raw = i64::try_from(b64::big_endian(&b64::decode(parts[1], Alphabet::Url)?)?).ok()?;
         let counted_from_2011 = raw < OLD_EPOCH;
@@ -68,13 +76,14 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
         (false, _) => Confidence::Guess,
     };
     let timed = parts.len() == 3;
-    let title = if timed {
-        "Flask session (itsdangerous)"
-    } else {
-        "itsdangerous signed value"
-    };
-    let mut candidate = Candidate::new("flask", title, confidence, Protection::Signed)
-        .summary("signed, NOT encrypted: anybody who has it can read this");
+    let object = matches!(&parsed, Parsed::Json(json) if json.is_object());
+    let mut candidate = Candidate::new(
+        "itsdangerous",
+        "itsdangerous signed value",
+        confidence,
+        Protection::Signed,
+    )
+    .summary("signed, NOT encrypted: anybody who has it can read this");
     candidate.fact(format!("signature {algorithm}"));
     if compressed {
         candidate.fact("the payload is compressed with zlib");
@@ -84,7 +93,7 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
     }
     too_deep_fact(&mut candidate, &parsed);
     match &parsed {
-        Parsed::Json(json) => attach(&mut candidate, json),
+        Parsed::Json(json) => attach(&mut candidate, json, subject.context.reveal),
         Parsed::NotJson if !body.is_empty() => candidate.fact(
             "the payload is not JSON (another serializer such as pickle?), so it was not read",
         ),
@@ -94,13 +103,18 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
         let (moment, from_2011) = stamp;
         candidate.issued = Some(moment);
         let until = moment + FLASK_DEFAULT_LIFETIME;
-        candidate.expires = Some(until);
+        candidate.expires = object.then_some(until);
         candidate.fact(format!("made {}", time::format_utc(moment)));
-        candidate.fact(format!(
-            "Flask accepts it for 31 days by default, here until {} ({}); the application can set another time",
-            time::format_utc(until),
-            time::relative(subject.context.now, until)
-        ));
+        if object {
+            candidate.fact(format!(
+                "if this is a Flask session: Flask accepts it for 31 days by default, here until {} ({}); Starlette and FastAPI sessions use 14 days; the application can set another time",
+                time::format_utc(until),
+                time::relative(subject.context.now, until)
+            ));
+        } else {
+            candidate.fact("how long it is accepted is set by the application");
+            candidate.expires = None;
+        }
         if from_2011 {
             candidate.fact("its time counts from 2011, as itsdangerous before 1.1 did: a guess from the size of the number");
             candidate.find(Finding::note("SP-ITSDANGEROUS-OLD", "written by an itsdangerous older than 1.1: the library and the framework have had fixes since"));
@@ -115,7 +129,8 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
             scheme: Scheme::Itsdangerous,
             mac,
             message: Zeroizing::new(value.as_bytes()[..message_end].to_vec()),
-            signature: signature.to_vec(),
+            signature: signature,
+            name: subject.name.map(str::to_owned),
         });
     }
     Some(candidate)
@@ -131,7 +146,10 @@ mod tests {
             value,
             name: None,
             scheme: None,
-            context: Context { now: 1_798_474_827 },
+            context: Context {
+                now: 1_798_474_827,
+                reveal: true,
+            },
         })
     }
 

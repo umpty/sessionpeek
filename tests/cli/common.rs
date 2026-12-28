@@ -68,6 +68,47 @@ pub(crate) fn reports(text: &str, known_secrets: bool) -> Vec<ItemReport> {
     parsed
         .items
         .iter()
-        .map(|item| analyze(item, Context { now: NOW }, known_secrets))
+        .map(|item| {
+            analyze(
+                item,
+                Context {
+                    now: NOW,
+                    reveal: true,
+                },
+                known_secrets,
+            )
+        })
         .collect()
+}
+
+pub(crate) fn b64url(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let block = chunk.iter().enumerate().fold(0u32, |total, (index, byte)| {
+            total | u32::from(*byte) << (16 - 8 * index)
+        });
+        for index in 0..=chunk.len() {
+            out.push(char::from(
+                ALPHABET[(block >> (18 - 6 * index) & 63) as usize],
+            ));
+        }
+    }
+    out
+}
+
+pub(crate) fn b64std(bytes: &[u8]) -> String {
+    let mut out = b64url(bytes).replace('-', "+").replace('_', "/");
+    while out.len() % 4 != 0 {
+        out.push('=');
+    }
+    out
+}
+
+pub(crate) fn jwt(header: &str, payload: &str, signature: &str) -> String {
+    format!(
+        "{}.{}.{signature}",
+        b64url(header.as_bytes()),
+        b64url(payload.as_bytes())
+    )
 }

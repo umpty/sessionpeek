@@ -11,9 +11,11 @@ mod laravel;
 pub mod opaque;
 mod phoenix;
 mod rails;
+mod readable;
 mod serialized;
 
-use miniz_oxide::inflate::{TINFLStatus, decompress_to_vec_zlib_with_limit};
+use miniz_oxide::inflate::TINFLStatus;
+use miniz_oxide::inflate::core::{DecompressorOxide, decompress, inflate_flags};
 use zeroize::Zeroizing;
 
 use crate::content::{self, Rendered};
@@ -46,12 +48,18 @@ pub fn detect(subject: &Subject) -> Vec<Candidate> {
         found.extend(aspnet::detect(subject));
         found.extend(serialized::detect(subject));
         found.extend(generic::detect(subject));
+        found.extend(readable::detect(subject));
     }
-    if found
+    let certain = found
         .iter()
-        .any(|candidate| candidate.confidence == Confidence::Certain)
-    {
+        .filter(|candidate| candidate.confidence == Confidence::Certain)
+        .count();
+    if certain == 1 {
         found.retain(|candidate| candidate.confidence == Confidence::Certain);
+    } else if certain > 1 {
+        for candidate in &mut found {
+            candidate.confidence = candidate.confidence.min(Confidence::Likely);
+        }
     }
     found.sort_by_key(|candidate| std::cmp::Reverse(candidate.confidence));
     if !found
@@ -69,12 +77,30 @@ pub enum Inflated {
     Broken,
 }
 
-pub fn inflate(bytes: &[u8]) -> Inflated {
-    match decompress_to_vec_zlib_with_limit(bytes, INFLATE_LIMIT) {
-        Ok(out) => Inflated::Bytes(Zeroizing::new(out)),
-        Err(error) if error.status == TINFLStatus::HasMoreOutput => Inflated::TooLarge,
-        Err(_) => Inflated::Broken,
+/// Decompresses into one buffer of fixed size that is overwritten when it is dropped, so that no copy is left behind by
+/// a buffer that grows.
+fn inflate_with(bytes: &[u8], flags: u32) -> Inflated {
+    let mut out = Zeroizing::new(vec![0u8; INFLATE_LIMIT + 1]);
+    let mut state = Box::new(DecompressorOxide::new());
+    let flags = flags | inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
+    let (status, _, written) = decompress(&mut state, bytes, &mut out, 0, flags);
+    match status {
+        TINFLStatus::Done if written <= INFLATE_LIMIT => {
+            out.truncate(written);
+            Inflated::Bytes(out)
+        }
+        TINFLStatus::Done | TINFLStatus::HasMoreOutput => Inflated::TooLarge,
+        _ if written > INFLATE_LIMIT => Inflated::TooLarge,
+        _ => Inflated::Broken,
     }
+}
+
+pub fn inflate(bytes: &[u8]) -> Inflated {
+    inflate_with(bytes, inflate_flags::TINFL_FLAG_PARSE_ZLIB_HEADER)
+}
+
+pub fn inflate_raw(bytes: &[u8]) -> Inflated {
+    inflate_with(bytes, 0)
 }
 
 pub enum Parsed {
@@ -97,12 +123,13 @@ pub fn parse_json(bytes: &[u8]) -> Parsed {
 }
 
 /// Puts what is readable in a value into the candidate, with personal data cut down.
-pub fn attach(candidate: &mut Candidate, json: &Json) {
+pub fn attach(candidate: &mut Candidate, json: &Json, reveal: bool) {
     let Rendered {
         fields,
         personal,
         cut,
-    } = content::render(json);
+        ..
+    } = content::render(json, reveal);
     candidate.fields = fields;
     candidate.personal = personal;
     if cut {

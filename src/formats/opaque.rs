@@ -36,6 +36,7 @@ pub fn analyze(value: &str) -> Analysis {
     let length = value.chars().count();
     if let Some(version) = uuid_version(value) {
         let bits = match version {
+            0 => 0.0,
             4 => 122.0,
             7 => 74.0,
             1 | 2 => 14.0,
@@ -107,9 +108,7 @@ fn uuid_version(value: &str) -> Option<u8> {
         return None;
     }
     let version = char::from(bytes[14]).to_digit(16)?;
-    u8::try_from(version)
-        .ok()
-        .filter(|version| (1..=8).contains(version))
+    u8::try_from(version).ok()
 }
 
 fn repeats(value: &str) -> Option<String> {
@@ -142,7 +141,13 @@ fn counting(value: &str) -> bool {
 pub fn findings(analysis: &Analysis, value: &str) -> Vec<Finding> {
     let mut found = Vec::new();
     if let Some(version) = analysis.uuid_version {
-        if version <= 2 {
+        let digits: Vec<u8> = value.bytes().filter(|byte| *byte != b'-').collect();
+        if version == 0 || digits.iter().all(|digit| *digit == digits[0]) {
+            found.push(Finding::weak(
+                "SP-ID-UUID-NIL",
+                "the UUID is all zeros or one digit repeated: it holds no randomness",
+            ));
+        } else if version <= 2 {
             found.push(Finding::weak("SP-ID-UUID-TIME", format!("a version {version} UUID is made of the time and the machine, which an attacker can narrow down")));
         } else if version == 7 {
             found.push(Finding::note("SP-ID-UUID-V7", "a version 7 UUID starts with the time: about 74 bits are random, less than the 122 of version 4"));
@@ -154,7 +159,17 @@ pub fn findings(analysis: &Analysis, value: &str) -> Vec<Finding> {
         }
         return found;
     }
-    if let Some(pattern) = repeats(value) {
+    let mut counts = [0usize; 256];
+    for byte in value.bytes() {
+        counts[usize::from(byte)] += 1;
+    }
+    let dominant = counts.iter().copied().max().unwrap_or(0);
+    if value.len() >= 12 && dominant * 10 >= value.len() * 7 && repeats(value).is_none() {
+        found.push(Finding::weak(
+            "SP-ID-PATTERN",
+            "most of the value is one character, so it holds little randomness",
+        ));
+    } else if let Some(pattern) = repeats(value) {
         found.push(Finding::weak(
             "SP-ID-PATTERN",
             format!("the value is {pattern}, so it holds little randomness"),
@@ -190,7 +205,7 @@ pub fn findings(analysis: &Analysis, value: &str) -> Vec<Finding> {
     found
 }
 
-/// What the value turns into when it is base64: the length and the first three bytes, which tell the kind of data.
+/// What the value turns into when it is base64: its size and its kind, and nothing of its content.
 fn decoded_hint(value: &str) -> Option<String> {
     if value.len() < 12 {
         return None;
@@ -199,22 +214,16 @@ fn decoded_hint(value: &str) -> Option<String> {
     if bytes.len() < 8 {
         return None;
     }
-    let start: Vec<String> = bytes
-        .iter()
-        .take(3)
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    let printable = bytes.iter().all(|byte| (0x20..0x7f).contains(byte));
-    Some(format!(
-        "as base64 it is {} bytes starting {}{}",
-        bytes.len(),
-        start.join(" "),
-        if printable {
-            ", all printable text"
-        } else {
-            ""
-        }
-    ))
+    let kind = if bytes.starts_with(&[0x1f, 0x8b]) {
+        "compressed data (gzip)"
+    } else if bytes[0] == 0x78 && matches!(bytes[1], 0x01 | 0x5e | 0x9c | 0xda) {
+        "compressed data (zlib)"
+    } else if bytes.iter().all(|byte| (0x20..0x7f).contains(byte)) {
+        "readable text"
+    } else {
+        "binary data"
+    };
+    Some(format!("as base64 it is {} bytes of {kind}", bytes.len()))
 }
 
 pub fn candidate(value: &str) -> Candidate {
@@ -282,6 +291,10 @@ mod tests {
         );
         assert_eq!(
             ids("123e4567-e89b-12d3-a456-426614174000"),
+            ["SP-ID-UUID-TIME"]
+        );
+        assert_eq!(
+            ids("123e4567-e89b-22d3-a456-426614174000"),
             ["SP-ID-UUID-TIME"]
         );
         assert_eq!(

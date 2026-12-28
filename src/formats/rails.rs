@@ -104,22 +104,23 @@ fn two_parts(parts: &[&str], subject: &Subject) -> Option<Candidate> {
     candidate.fact(format!("signed with {algorithm}"));
     too_deep_fact(&mut candidate, &parsed);
     if let Some(envelope) = json.get("_rails") {
-        envelope_content(&mut candidate, envelope, subject.context.now);
+        envelope_content(&mut candidate, envelope, subject.context);
     } else {
         candidate.confidence = Confidence::Likely;
-        attach(&mut candidate, json);
+        attach(&mut candidate, json, subject.context.reveal);
     }
     Some(candidate)
 }
 
-fn envelope_content(candidate: &mut Candidate, envelope: &Json, now: i64) {
+fn envelope_content(candidate: &mut Candidate, envelope: &Json, context: crate::model::Context) {
+    let now = context.now;
     if let Some(message) = envelope
         .get("message")
         .and_then(Json::text)
         .and_then(|text| b64::decode(text, Alphabet::Either))
     {
         match parse_json(&message) {
-            Parsed::Json(json) => attach(candidate, &json),
+            Parsed::Json(json) => attach(candidate, &json, context.reveal),
             _ => candidate.fact("the message inside is not JSON, so it was not read"),
         }
     }
@@ -159,7 +160,10 @@ mod tests {
             value,
             name: None,
             scheme: None,
-            context: Context { now: 1_798_474_827 },
+            context: Context {
+                now: 1_798_474_827,
+                reveal: true,
+            },
         })
     }
 

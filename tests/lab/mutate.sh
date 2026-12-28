@@ -62,4 +62,25 @@ try src/formats/rails.rs 'if iv.len() != 12 || tag.len() != 16 || data.is_empty(
 try src/formats/itsdangerous.rs '(true, _) => Confidence::Likely,\n        (false, _) => Confidence::Guess,' '(true, _) | (false, _) => Confidence::Likely,'
 try src/formats/django.rs '"Django signed value (signed cookie or TimestampSigner)",\n            Confidence::Guess,' '"Django signed value (signed cookie or TimestampSigner)",\n            Confidence::Certain,'
 try src/formats/jwt.rs '.retain(|field| !matches!(field.name.as_str(), "exp" | "nbf" | "iat"));' '.retain(|_| true);'
+try src/formats/jwt.rs '            "SP-JWT-NO-SIG",
+            format!("the signature is empty although the algorithm is {shown}"),' '            "SP-JWT-NO-SIG-OFF",
+            format!("the signature is empty although the algorithm is {shown}"),'
+try src/formats/jwt.rs 'None => candidate.find(Finding::note(
+            "SP-JWT-NO-EXP",' 'None => candidate.find(Finding::note(
+            "SP-JWT-NO-EXP-OFF",'
+try src/content.rs '        || is_phone(value)' '        || false'
+try src/formats/opaque.rs '} else if version <= 2 {' '} else if version < 2 {'
+try src/secrets.rs '    "django.contrib.sessions.backends.signed_cookies",' ''
+try src/secrets.rs '"itsdangerous.Signer"]' ']'
+try src/input.rs 'let _ = termios::tcflush(self.fd, termios::QueueSelector::IFlush);' ''
+try src/input.rs 'const SILENCE_TENTHS: u8 = 2;' 'const SILENCE_TENTHS: u8 = 0;'
+try src/input.rs '&& SCHEMES.iter().any(|known| known.eq_ignore_ascii_case(scheme))' '&& false'
+try src/analyze.rs 'if other && !empty {' 'if false {'
+try src/analyze.rs '    empty
+        || other
+        ||' '    true
+        ||'
+try src/content.rs '|| looks_like_token(value) || looks_like_secret(value);' '|| looks_like_token(value);'
+try src/content.rs 'if length > 40 || looks_like_token(key) || key.contains' 'if length > 4000 || key.contains'
+try src/formats/mod.rs 'candidate.confidence = candidate.confidence.min(Confidence::Likely);' ''
 exit $survived

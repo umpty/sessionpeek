@@ -10,11 +10,11 @@ use crate::text;
 pub const SCHEMA: u32 = 1;
 const WIDE: usize = 96;
 
-fn word(confidence: Confidence) -> &'static str {
-    match confidence {
-        Confidence::Certain => "",
-        Confidence::Likely => " (likely)",
-        Confidence::Guess => " (a guess)",
+fn headline(candidate: &Candidate) -> String {
+    match candidate.confidence {
+        Confidence::Certain => candidate.title.clone(),
+        Confidence::Likely => format!("Looks like {}", candidate.title),
+        Confidence::Guess => format!("{} (a guess)", candidate.title),
     }
 }
 
@@ -97,6 +97,9 @@ fn item_text(out: &mut String, report: &ItemReport, several: bool, number: usize
             candidate_text(out, candidate, "  ");
         }
     }
+    for said in &report.taken_off {
+        let _ = writeln!(out, "  {said}");
+    }
     if report.url_decoded > 0 {
         let times = if report.url_decoded == 1 {
             "once"
@@ -124,7 +127,12 @@ fn item_text(out: &mut String, report: &ItemReport, several: bool, number: usize
                 );
             }
             None => {
-                let _ = writeln!(out, "Known secrets: none of the {} tried", known.tried);
+                let _ = writeln!(
+                    out,
+                    "Known secrets: none of the {} tried with {}. The secret can still be in the list when the application uses a salt of its own",
+                    known.tried,
+                    crate::secrets::TRIED
+                );
             }
         }
     }
@@ -143,12 +151,7 @@ fn candidate_text(out: &mut String, candidate: &Candidate, lead: &str) {
     } else {
         format!(", {}", candidate.summary)
     };
-    let _ = writeln!(
-        out,
-        "{lead}{}{}{summary}",
-        candidate.title,
-        word(candidate.confidence)
-    );
+    let _ = writeln!(out, "{lead}{}{summary}", headline(candidate));
     if !candidate.fields.is_empty() {
         let joined = candidate
             .fields
@@ -187,12 +190,17 @@ fn findings_text(out: &mut String, report: &ItemReport) {
         .filter(|finding| finding.severity == Severity::Weak)
         .count();
     let notes = findings.len() - weak;
-    let _ = writeln!(
-        out,
-        "{}, {}",
-        plural(weak, "weak point", "weak points"),
-        plural(notes, "note", "notes")
-    );
+    let counted = if report.judged {
+        plural(weak, "weak point", "weak points")
+    } else if weak == 0 {
+        "not judged: the format is not known for certain, so nothing here says that the value is fine".to_owned()
+    } else {
+        format!(
+            "{} (the format is not known for certain)",
+            plural(weak, "weak point", "weak points")
+        )
+    };
+    let _ = writeln!(out, "{counted}, {}", plural(notes, "note", "notes"));
     for severity in [Severity::Weak, Severity::Note] {
         for finding in findings
             .iter()
@@ -292,11 +300,15 @@ pub fn json_line(report: &ItemReport) -> String {
                 quote(&hit.shown),
                 hit.length
             ),
-            None => format!("{{\"tried\":{},\"found\":false}}", known.tried),
+            None => format!(
+                "{{\"tried\":{},\"found\":false,\"how\":{},\"note\":\"the secret can still be in the list when the application uses a salt of its own\"}}",
+                known.tried,
+                quote(crate::secrets::TRIED)
+            ),
         },
     );
     format!(
-        "{{\"schema\":{SCHEMA},\"source\":{},\"name\":{},\"scheme\":{},\"size\":{},\"url_decoded\":{},\"candidates\":{},\"cookie\":{cookie},\"known_secrets\":{known},\"findings\":{},\"weak\":{weak},\"notes\":{},\"not_known\":{}}}",
+        "{{\"schema\":{SCHEMA},\"source\":{},\"name\":{},\"scheme\":{},\"size\":{},\"url_decoded\":{},\"candidates\":{},\"cookie\":{cookie},\"known_secrets\":{known},\"findings\":{},\"weak\":{weak},\"notes\":{},\"not_known\":{},\"judged\":{},\"taken_off\":{}}}",
         quote(source_name(report.source)),
         report
             .name
@@ -312,6 +324,8 @@ pub fn json_line(report: &ItemReport) -> String {
         list(&findings, |finding| finding_json(finding)),
         findings.len() - weak,
         list(&report.not_known, |entry| quote(entry)),
+        report.judged,
+        list(&report.taken_off, |entry| quote(entry)),
     )
 }
 
@@ -346,6 +360,8 @@ mod tests {
             cookie: None,
             known_secrets: None,
             not_known: vec!["not \u{85} known".to_owned()],
+            taken_off: Vec::new(),
+            judged: true,
         };
         let shown = text(&[report], 0);
         assert!(

@@ -14,10 +14,39 @@ pub(super) fn detect(subject: &Subject) -> Vec<Candidate> {
             let mut candidate =
                 Candidate::new("json", "JSON text", Confidence::Likely, Protection::Plain)
                     .summary("plain, no signature in this value: anybody can read and write it");
-            attach(&mut candidate, json);
+            attach(&mut candidate, json, subject.context.reveal);
+            candidate.find(unsigned("plain JSON"));
             found.push(candidate);
         }
         return found;
+    }
+    if let Some(rest) = value.strip_prefix("j:")
+        && rest.starts_with(['{', '['])
+        && let Parsed::Json(json) = parse_json(rest.as_bytes())
+    {
+        let mut candidate = Candidate::new(
+            "json",
+            "JSON with j: in front (as Express writes an object)",
+            Confidence::Likely,
+            Protection::Plain,
+        )
+        .summary("plain, no signature in this value: anybody can read and write it");
+        attach(&mut candidate, &json, subject.context.reveal);
+        candidate.find(unsigned("JSON with j: in front"));
+        return vec![candidate];
+    }
+    if value.len() >= 8
+        && value.len().is_multiple_of(2)
+        && let Some(bytes) = b64::hex_decode(value)
+        && matches!(bytes.first(), Some(b'{' | b'['))
+        && let Parsed::Json(json) = parse_json(&bytes)
+    {
+        let mut candidate =
+            Candidate::new("json", "Hex of JSON", Confidence::Likely, Protection::Plain)
+                .summary("plain, no signature in this value: anybody can read and write it");
+        attach(&mut candidate, &json, subject.context.reveal);
+        candidate.find(unsigned("hex of JSON"));
+        return vec![candidate];
     }
     if let Some(bytes) = b64::decode(value, Alphabet::Either)
         && matches!(bytes.first(), Some(b'{' | b'['))
@@ -26,7 +55,7 @@ pub(super) fn detect(subject: &Subject) -> Vec<Candidate> {
         if let Parsed::Json(json) = &parsed {
             let mut candidate = Candidate::new("base64-json", "Base64 of JSON", Confidence::Likely, Protection::Plain)
                 .summary("readable by anybody, and no signature is in this value: unsigned unless another cookie or header signs it");
-            attach(&mut candidate, json);
+            attach(&mut candidate, json, subject.context.reveal);
             candidate.fact("a framework such as cookie-session keeps the signature in a second cookie, named like this one with .sig added");
             found.push(candidate);
         } else if matches!(parsed, Parsed::TooDeep | Parsed::TooLarge) {
@@ -55,6 +84,15 @@ pub(super) fn detect(subject: &Subject) -> Vec<Candidate> {
     found
 }
 
+fn unsigned(what: &str) -> Finding {
+    Finding::weak(
+        "SP-UNSIGNED-READABLE",
+        format!(
+            "the value is {what} and nothing in it signs it: whoever has it can read it and change what it says. If another cookie or header signs it, this does not apply"
+        ),
+    )
+}
+
 pub(super) fn basic(subject: &Subject) -> Vec<Candidate> {
     let Some(bytes) = b64::decode(subject.value, Alphabet::Standard) else {
         return Vec::new();
@@ -66,7 +104,7 @@ pub(super) fn basic(subject: &Subject) -> Vec<Candidate> {
         return Vec::new();
     };
     let mut rendered = Rendered::default();
-    let shown = content::string(&mut rendered, "username", user);
+    let shown = content::string(&mut rendered, "username", user, subject.context.reveal);
     let mut candidate = Candidate::new("basic", "HTTP Basic credentials", Confidence::Certain, Protection::Plain)
         .summary("not protected: the user name and the password in base64, which anybody who sees the header can undo");
     candidate.fact(format!("user name {shown}"));

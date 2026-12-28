@@ -45,12 +45,12 @@ pub fn parse_attributes<'a>(parts: impl Iterator<Item = &'a str>) -> Attributes 
             .split_once('=')
             .map_or((part, ""), |(name, value)| (name, value));
         let value = value.trim();
-        match name.trim().to_ascii_lowercase().as_str() {
+        match text::lower(name.trim()).as_str() {
             "httponly" => attributes.http_only = true,
             "secure" => attributes.secure = true,
             "partitioned" => attributes.partitioned = true,
             "samesite" => {
-                attributes.same_site = Some(match value.to_ascii_lowercase().as_str() {
+                attributes.same_site = Some(match text::lower(value).as_str() {
                     "strict" => SameSite::Strict,
                     "lax" => SameSite::Lax,
                     "none" => SameSite::None,
@@ -58,7 +58,7 @@ pub fn parse_attributes<'a>(parts: impl Iterator<Item = &'a str>) -> Attributes 
                 });
             }
             "path" => attributes.path = Some(value.to_owned()),
-            "domain" => attributes.domain = Some(value.to_owned()),
+            "domain" => attributes.domain = (!value.is_empty()).then(|| value.to_owned()),
             "max-age" => attributes.max_age = value.parse().ok(),
             "expires" => match time::parse_http_date(value) {
                 Some(moment) => attributes.expires = Some(moment),
@@ -95,7 +95,7 @@ const COMMON_NAMES: &[&str] = &[
 
 /// A name that is safe to print when the line has no header or attribute to show that it is a name: it could be a piece of a value.
 pub fn is_common_name(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
+    let lower = text::lower(name);
     COMMON_NAMES.contains(&lower.as_str())
         || lower.starts_with("__host-")
         || lower.starts_with("__secure-")
@@ -151,7 +151,7 @@ fn lifetime(
     reason = "one list of checks, each a few lines"
 )]
 pub fn judge(name: &str, size: usize, attributes: &Attributes, context: Context) -> Judgement {
-    let lower = name.to_ascii_lowercase();
+    let lower = text::lower(name);
     let prefix = if lower.starts_with("__host-") {
         Some("__Host-")
     } else if lower.starts_with("__secure-") {
@@ -289,7 +289,15 @@ mod tests {
 
     fn judged(line: &str, name: &str) -> Judgement {
         let attributes = parse_attributes(line.split(';').map(str::trim));
-        judge(name, 100, &attributes, Context { now: 1_798_474_827 })
+        judge(
+            name,
+            100,
+            &attributes,
+            Context {
+                now: 1_798_474_827,
+                reveal: true,
+            },
+        )
     }
 
     fn ids(judgement: &Judgement) -> Vec<&'static str> {
@@ -391,7 +399,15 @@ mod tests {
     fn a_cookie_above_the_browser_limit_is_weak() {
         let attributes =
             parse_attributes(["Path=/", "Secure", "HttpOnly", "SameSite=Lax"].into_iter());
-        let judgement = judge("__Host-a", 4097, &attributes, Context { now: 0 });
+        let judgement = judge(
+            "__Host-a",
+            4097,
+            &attributes,
+            Context {
+                now: 0,
+                reveal: true,
+            },
+        );
         assert_eq!(ids(&judgement), ["SP-COOKIE-SIZE"]);
     }
 }

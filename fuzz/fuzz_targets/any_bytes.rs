@@ -13,7 +13,10 @@ fuzz_target!(|data: &[u8]| {
         let reports: Vec<_> = parsed
             .items
             .iter()
-            .map(|item| analyze(item, Context { now: 1_798_474_827 }, true))
+            .map(|item| analyze(item, Context {
+                now: 1_798_474_827,
+                reveal: true,
+            }, true))
             .collect();
         let _ = report::text(&reports, parsed.ignored_lines);
         let _ = report::json(&reports);

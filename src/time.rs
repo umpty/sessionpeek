@@ -106,6 +106,9 @@ pub fn parse_instant(text: &str) -> Option<i64> {
     {
         return None;
     }
+    if civil_from_days(days_from_civil(year, month, day)) != (year, month, day) {
+        return None;
+    }
     let mut clock = clock.split(':');
     let hour: i64 = clock.next()?.parse().ok()?;
     let minute: i64 = clock.next().unwrap_or("0").parse().ok()?;

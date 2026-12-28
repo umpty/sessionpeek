@@ -19,6 +19,7 @@ use crate::time;
 const WITH_WEAK_POINTS: u8 = 1;
 const WRONG_USAGE: u8 = 2;
 const NOT_FINISHED: u8 = 3;
+const NOT_JUDGED: u8 = 4;
 const CANCELLED: u8 = 130;
 
 const HELP: &str = "\
@@ -33,8 +34,9 @@ Examples:
   pbpaste | sessionpeek --known-secrets
 
 Exit codes:
-  0    no weak point found in what can be seen
+  0    the format is known for certain and no weak point was found, or the value is not a session
   1    at least one weak point
+  4    no weak point found, but the format is not known for certain: not judged
   2    wrong usage, or the value was given as an argument
   3    nothing could be read: empty, too large, not text, unreadable
   101  internal error
@@ -47,6 +49,7 @@ Exit codes:
   scheme        scheme of an Authorization line, or null
   size          bytes of name and value as written
   url_decoded   how many times URL encoding was undone: 0, 1 or 2
+  taken_off     what surrounded the value and was taken off: a word in front, quotes, a header line
   candidates    format, title, confidence (certain, likely, guess), protection
                 (signed, encrypted, plain, id, unknown), summary, fields (name,
                 value; personal data cut down, credentials hidden), personal,
@@ -56,7 +59,8 @@ Exit codes:
   findings      id, severity (weak or note) and text, for what is certain or
                 likely: a weak point changes the exit code, a note does not
   weak, notes   the counts of findings
-  not_known     what the value cannot show";
+  not_known     what the value cannot show
+  judged        false when the format is not known for certain, so that no weak point does not mean fine";
 
 /// Tells what a session cookie or token is, what others can read in it and what is weak, without sending it anywhere
 #[derive(Debug, Parser)]
@@ -73,6 +77,9 @@ struct Cli {
     /// Try a short list of known secrets, for your own application only
     #[arg(long)]
     known_secrets: bool,
+    /// Show what is in the value, with personal data cut down, instead of its kinds and lengths
+    #[arg(long)]
+    reveal: bool,
     /// Judge as of this time: Unix seconds or 2026-12-20T14:02:00Z
     #[arg(long, value_name = "TIME", value_parser = parse_time)]
     at: Option<i64>,
@@ -95,11 +102,20 @@ fn parse_time(text: &str) -> Result<i64, String> {
 pub fn main() -> ExitCode {
     prepare();
     let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
-    ExitCode::from(run(
+    let code = run(
         &arguments,
         &mut io::stdout().lock(),
         &mut io::stderr().lock(),
-    ))
+    );
+    scrub_stack();
+    ExitCode::from(code)
+}
+
+/// Overwrites the part of the stack that the analysis used, where the code that hashes leaves pieces of what it was given.
+#[inline(never)]
+pub fn scrub_stack() {
+    let mut pad = zeroize::Zeroizing::new([0xa5u8; 96 * 1024]);
+    std::hint::black_box(&mut *pad);
 }
 
 /// Sets the size of a core dump to nothing, so that a crash cannot leave a copy of the value in a file.
@@ -108,7 +124,13 @@ pub fn disable_core_dumps() -> bool {
         current: Some(0),
         maximum: Some(0),
     };
-    rustix::process::setrlimit(rustix::process::Resource::Core, none).is_ok()
+    let limited = rustix::process::setrlimit(rustix::process::Resource::Core, none).is_ok();
+    #[cfg(target_os = "linux")]
+    let limited =
+        rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)
+            .is_ok()
+            && limited;
+    limited
 }
 
 /// What a panic says: where it happened, never what it held.
@@ -206,6 +228,7 @@ pub fn run(arguments: &[OsString], out: &mut impl Write, err: &mut impl Write) -
     };
     let context = Context {
         now: cli.at.unwrap_or_else(now),
+        reveal: cli.reveal,
     };
     let parsed = match input::parse(&input) {
         Ok(parsed) => parsed,
@@ -232,6 +255,8 @@ pub fn run(arguments: &[OsString], out: &mut impl Write, err: &mut impl Write) -
     }
     if reports.iter().any(|report| analyze::weak_count(report) > 0) {
         WITH_WEAK_POINTS
+    } else if reports.iter().any(|report| !report.judged) {
+        NOT_JUDGED
     } else {
         0
     }

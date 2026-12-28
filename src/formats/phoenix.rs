@@ -44,7 +44,7 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
     match etf::decode(&payload) {
         Ok(term) => {
             candidate.confidence = Confidence::Certain;
-            token_shape(&mut candidate, &term, subject.context.now);
+            token_shape(&mut candidate, &term, subject.context);
         }
         Err(_) => candidate
             .fact("the content is not Erlang data that this tool reads, so it was not read"),
@@ -52,14 +52,15 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
     Some(candidate)
 }
 
-fn token_shape(candidate: &mut Candidate, term: &Json, now: i64) {
+fn token_shape(candidate: &mut Candidate, term: &Json, context: crate::model::Context) {
+    let now = context.now;
     if let Json::Array(items) = term
         && items.len() == 3
         && let (Some(signed_at), Some(max_age)) = (items[1].number(), items[2].number())
         && signed_at > 1e12
         && signed_at < 1e14
     {
-        attach(candidate, &items[0]);
+        attach(candidate, &items[0], context.reveal);
         let Some(moment) = time::whole_seconds(signed_at / 1000.0) else {
             return;
         };
@@ -76,7 +77,7 @@ fn token_shape(candidate: &mut Candidate, term: &Json, now: i64) {
         ));
         return;
     }
-    attach(candidate, term);
+    attach(candidate, term, context.reveal);
     candidate.fact("no time inside: it ends when the cookie does, or when the server says");
 }
 
@@ -90,7 +91,10 @@ mod tests {
             value,
             name: None,
             scheme: None,
-            context: Context { now: 1_798_474_827 },
+            context: Context {
+                now: 1_798_474_827,
+                reveal: true,
+            },
         })
     }
 

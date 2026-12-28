@@ -28,11 +28,12 @@ Run as `pbpaste | sessionpeek --at 2026-12-29T09:00:00Z`, it answers as below. `
 
 ```
 cookie session (Set-Cookie)
-Flask session (itsdangerous), signed, NOT encrypted: anybody who has it can read this
-  user_id 4711, email a***@example.com, role admin
+itsdangerous signed value, signed, NOT encrypted: anybody who has it can read this
+  user_id number, email email address (17 characters), role text (5 characters)
   signature HMAC-SHA1
   made 2026-12-28 16:07 UTC
-  Flask accepts it for 31 days by default, here until 2027-01-28 16:07 UTC (in 30 days); the application can set another time
+  if this is a Flask session: Flask accepts it for 31 days by default, here until 2027-01-28 16:07 UTC (in 30 days); Starlette and FastAPI sessions use 14 days; the application can set another time
+  read as a Set-Cookie line
 Set-Cookie: HttpOnly present, Secure missing, SameSite=Lax, name without __Host-
   no Expires or Max-Age: the browser drops it when it closes, most browsers may restore it
   Path=/
@@ -46,21 +47,24 @@ Not known:
   whether the signing secret is guessable: --known-secrets tries a short list, for your own application only
 ```
 
-On a terminal, `sessionpeek` asks for the value and shows nothing of what is pasted. From a file: `sessionpeek --file headers.txt`. The input can be a bare value, a `Set-Cookie`, `Cookie` or `Authorization` line, or a whole response: the lines that are none of those are not read, and the output says how many.
+What is inside the value is shown as kinds and lengths. `--reveal` shows the content, with personal data cut down and credentials hidden: `user_id 4711, email a***@example.com, role admin`.
 
-A value that is only an id says what it can say about the id:
+On a terminal, `sessionpeek` asks for the value and shows nothing of what is pasted. It reads until the terminal has been silent for a moment, so a whole response of several lines can be pasted, and it throws away what is left before it gives the terminal back: nothing of a paste reaches the shell. From a file: `sessionpeek --file headers.txt`. The input can be a bare value, a `Set-Cookie`, `Cookie` or `Authorization` line, or a whole response: the lines that are none of those are not read, and the output says how many.
+
+A value that is only an id says what it can say about the id, and says that it is not judged:
 
 ```
 $ echo 'Set-Cookie: __Host-sid=kF3x9Qm2LpA8vR7tYw1ZcB5n; Path=/; Secure; HttpOnly; SameSite=Lax' | sessionpeek
 cookie __Host-sid (Set-Cookie)
 Unknown format (a guess), no known format matches: nothing about the content can be said
   the value has 24 characters of letters and digits (at most 142 bits, if every character were random)
-  as base64 it is 18 bytes starting 90 5d f1
+  as base64 it is 18 bytes of binary data
   a single value cannot show whether it is random: only that it is too small, or has a pattern
+  read as a Set-Cookie line
 Set-Cookie: HttpOnly present, Secure present, SameSite=Lax, name with __Host-
   no Expires or Max-Age: the browser drops it when it closes, most browsers may restore it
   Path=/
-0 weak points, 0 notes
+not judged: the format is not known for certain, so nothing here says that the value is fine, 0 notes
 Not known:
   what the value is for and whether the server trusts it
   whether the value is random: one value cannot show that
@@ -82,15 +86,15 @@ pbpaste | sessionpeek --at 2026-12-20T14:02:00Z
 |---|---|
 | JWT (RFC 7519) | claims, times, algorithm, and the faults of RFC 8725: `none`, no signature, a time written in milliseconds, names that occur twice, a header that names the key, no `iss` or `aud` |
 | JWE | only the header, as that is all there is |
-| Flask, itsdangerous | payload, also when compressed, time, also from before itsdangerous 1.1 |
+| itsdangerous (Flask, Starlette and others) | payload, also when compressed, time, also from before itsdangerous 1.1. It is a Flask session only if it looks like one, and then the 31 days of Flask are said under that condition |
 | Django `signing` and sessions in cookies | payload, time, the hash |
 | Express, cookie-signature, cookie-session | a signed id or JSON, and the `.sig` cookie of cookie-session |
 | Rails | the envelope of a signed cookie with its purpose and end, an encrypted cookie (AES-GCM, and AES-CBC of before 5.2), Ruby objects |
 | Laravel | the encrypted envelope and its cipher |
 | Phoenix and Plug | signed sessions and tokens with their time, encrypted ones |
 | ASP.NET Core | Data Protection values and the id of the key |
-| Java, Python pickle, PHP objects, Ruby Marshal | recognised by their first bytes, never loaded, and weak |
-| JSON, base64 of JSON | readable by everybody, unsigned |
+| Java, Python pickle, PHP objects and arrays, Ruby Marshal | recognised by their first bytes, also in base64 and in gzip, never loaded, and weak |
+| JSON, base64 of JSON, hex of JSON, `j:` JSON, text such as `a=b;c=d` in plain, base64 or hex | readable by everybody. Where nothing at all signs it, it is weak |
 | HTTP Basic | weak, and the password is never shown |
 | Anything else | length, characters, the most bits it can hold, a UUID version, patterns |
 
@@ -98,28 +102,33 @@ How sure it is stands next to the name: certain when the structure and the conte
 
 ### What it shows of the content
 
-Personal data is cut down: an email address keeps its first letter and its domain, names, phone numbers and addresses keep a letter. Anything that looks like a key, a token or an identifier, or sits under a name such as `password`, `sid` or `csrf_token`, is replaced by its length. The value itself is never printed, in whole or in part, and neither is a password in an `Authorization: Basic` line. Control characters, escape codes and invisible characters in what a value holds are written as `\u{...}`, so they cannot change what the terminal shows.
+By default a field shows its kind and its length and nothing of what it holds: `email email address (17 characters)`, `role text (5 characters)`, `user_id number`. Nothing of a value is printed, not its bytes, not its first characters. The one exception is the key id of an ASP.NET Core value, which is part of the value and says nothing of its content.
+
+With `--reveal` the content is shown. Personal data is cut down: an email address keeps its first letter and its domain, names, phone numbers and addresses keep a letter. Anything that looks like a key, a token, a password hash, an address with a password in it or an identifier, or sits under a name such as `password`, `pass`, `pw`, `sid`, `otp`, `card` or `csrf_token`, is replaced by its length, also when it is a number. Long numbers that are not a time are hidden, and the names of fields are hidden when they look like a token. An `Authorization: Basic` line never shows its password. Control characters, escape codes and invisible characters in what a value holds are written as `\u{...}`, so they cannot change what the terminal shows.
 
 ### Weak points and notes
 
-A **weak point** is certain from what is visible, and gives exit code 1: `alg` `none`, a signature that is empty, a token that never ends, a name twice in the token, a secret from the list, a serialized Java or Python object, an id of fewer than 64 bits or with a pattern, and in a Set-Cookie line a missing `Secure`, a missing `HttpOnly` (not on a cookie named like a CSRF token), `SameSite=None` without `Secure`, a `__Host-` name that the browser would refuse, a cookie above 4096 bytes. A **note** is advice, such as a missing `SameSite` or a name without a prefix, and never changes the exit code. Every finding has an identifier such as `SP-JWT-NONE` that stays the same, and [docs/findings.md](docs/findings.md) lists them all.
+A **weak point** is certain from what is visible, and gives exit code 1: `alg` `none` or no algorithm, a signature that is empty, text that anybody can read and change, a token that never ends, a name twice in the token, a secret from the list, a serialized Java or Python object, an id of fewer than 64 bits or with a pattern, and in a Set-Cookie line a missing `Secure`, a missing `HttpOnly` (not on a cookie named like a CSRF token), `SameSite=None` without `Secure`, a `__Host-` name that the browser would refuse, a cookie above 4096 bytes. A **note** is advice, such as a missing `SameSite` or a name without a prefix, and never changes the exit code. Every finding has an identifier such as `SP-JWT-NONE` that stays the same, and [docs/findings.md](docs/findings.md) lists them all.
 
-In a `Cookie` header or a response with several cookies, a cookie whose value is not recognised and whose name does not look like a session (`theme`, `lang`, `_ga`) is not called weak: what would be weak becomes a note that starts with `if this is a session cookie`. A line that deletes a cookie, or that has no value, is not judged at all.
+In a `Cookie` header or a response with several cookies, a cookie whose name does not say that it is a session is not called weak: the name is read by whole words, so `session`, `sid`, `token` and `PHPSESSID` are sessions and `sidebar`, `keyboard`, `user_lang`, `CookieConsent`, `theme` and `_ga` are not. What would be weak in a cookie like that becomes a note that starts with `if this is a session cookie`. A line that deletes a cookie, or that has no value, is not judged at all.
+
+"0 weak points" is only said when the format is known for certain. For anything else the answer says `not judged`, and the exit code is 4, so that no silence can be taken for fine. What stands round a value is taken off and said: a word in front of it such as `Bearer`, quotes, a header line, a `curl` marker, URL encoding. A line such as `a=1; b=2` is read as a Cookie header, and one with attributes as a Set-Cookie line.
 
 It never says that a value is safe. What cannot be seen from the value is listed under `Not known`: whether the server checks the signature at all, whether it enforces the time, whether sign out ends the session, how the secret was chosen. Without a Set-Cookie line the flags and the lifetime of the cookie are listed there too.
 
 ### `--known-secrets`
 
-Tries 176 secrets that are left in tutorials and defaults (`secret`, `changeme`, `keyboard cat`, `your-256-bit-secret`) against the signature of Flask and itsdangerous values, Django signed values, Express cookies and HS256, HS384 and HS512 tokens. It is meant for your own application, and is off unless asked for. A secret that is found is printed masked, as `s*****`, with its length. When none is found it says how many it tried and that this says nothing about the strength of the secret. It makes values never, and tries nothing else: no word list, no other formats.
+Tries 176 secrets that are left in tutorials and defaults (`secret`, `changeme`, `keyboard cat`, `your-256-bit-secret`) against the signature of itsdangerous values (Flask, Starlette), Django signed values, Express cookies and HS256, HS384 and HS512 tokens. It is meant for your own application, and is off unless asked for. The salts and key derivations that it tries are those that these libraries use by default: the Flask session, `itsdangerous.Signer` and `TimestampSigner`, a serializer without a salt of its own, Django `signing.dumps`, `TimestampSigner`, sessions in cookies, the messages cookie and `set_signed_cookie` with the name of the cookie. A secret that is found is printed masked, as `s*****`, with its length, and a match proves the format, so the value is then called certain and the weak point makes the exit code 1. When none is found it says how many it tried and with what, and that the secret can still be in the list when the application uses a salt of its own. It makes values never, and tries nothing else: no word list, no other formats.
 
 ### Exit codes
 
 | Code | Means |
 |---|---|
-| 0 | no weak point in what can be seen |
+| 0 | the format is known for certain and there is no weak point in what can be seen, or the cookie is not a session |
 | 1 | at least one weak point |
 | 2 | wrong usage, or the value was given as an argument |
-| 3 | nothing could be read: empty, larger than 262,144 bytes, not text, more than 16 values, unreadable |
+| 3 | nothing could be read: empty, larger than 262,144 bytes, not text, more than 64 values, unreadable |
+| 4 | no weak point, but the format is not known for certain: not judged |
 | 101 | internal error: the place is printed, the input never |
 | 130 | cancelled with Ctrl-C at the question |
 
@@ -129,8 +138,8 @@ The value is a secret and is treated like one.
 
 - It is read from standard input, from a file or from a question that shows nothing, and never from an argument. An argument is refused with an explanation, and is not repeated in the message: it would already be in the process list and in the shell history.
 - Nothing is sent. The program has no code to open a connection, and `tests/lab/network.sh` runs it on every value of the test corpus in a Linux container without a network, under a system call tracer, which shows no network call.
-- Nothing is written to disk and nothing is logged. The core dump limit is set to zero, so a crash leaves no copy, and a panic prints where it happened and nothing of the input. A test runs every flow with every kind of failure and searches all output and all files for pieces of the value.
-- The buffers that hold the value and what is decoded from it are overwritten before the program ends. `tests/lab/wipe.sh` stops the program at its last system call, searches its whole memory for the value and its decoded parts, and finds none, and finds them in a build with the overwriting taken out. The terminal, the pipe and the kernel keep their own copies, which the program cannot reach.
+- Nothing is written to disk and nothing is logged. The core dump limit is set to zero, so a crash leaves no copy, and a panic prints where it happened and nothing of the input. A test runs every flow with every kind of failure and searches all output and all files for pieces of the value. On Linux the process also asks to be not dumpable.
+- The buffers that hold the value, what is decoded from it, the names and the words that stand in front of it, and the keys and hash states that are made from it are overwritten before the program ends, and so is the part of the stack that the analysis used. `tests/lab/wipe.sh` holds the program at its last system call and searches its whole memory, in six cases with a hidden token, a signed text, a name and a word in front of a value, with and without `--known-secrets`: it finds nothing, and in a build with the overwriting taken out it finds the pieces, which is what makes the search mean something. This was tested on Linux. On macOS the same code runs, but no memory search was made there, so nothing is claimed for it. The terminal, the pipe and the kernel keep their own copies, which the program cannot reach.
 - A value can be made to stall a program: compressed data that grows a thousand times, JSON nested 100,000 deep, an Erlang term that claims four billion entries. Everything is read with limits and is answered within the budgets below. Serialized Java and Python objects are recognised by their first bytes and never loaded.
 
 ### Test values

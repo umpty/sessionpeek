@@ -19,6 +19,8 @@ Options:
       --json           Write one JSON object per value
       --known-secrets  Try a short list of known secrets, for your own
                        application only
+      --reveal         Show what is in the value, with personal data cut down,
+                       instead of its kinds and lengths
       --at <TIME>      Judge as of this time: Unix seconds or
                        2026-12-20T14:02:00Z
   -h, --help           Print help
@@ -35,8 +37,10 @@ Examples:
   pbpaste | sessionpeek --known-secrets
 
 Exit codes:
-  0    no weak point found in what can be seen
+  0    the format is known for certain and no weak point was found, or the value
+  is not a session
   1    at least one weak point
+  4    no weak point found, but the format is not known for certain: not judged
   2    wrong usage, or the value was given as an argument
   3    nothing could be read: empty, too large, not text, unreadable
   101  internal error
@@ -49,6 +53,8 @@ Exit codes:
   scheme        scheme of an Authorization line, or null
   size          bytes of name and value as written
   url_decoded   how many times URL encoding was undone: 0, 1 or 2
+  taken_off     what surrounded the value and was taken off: a word in front,
+  quotes, a header line
   candidates    format, title, confidence (certain, likely, guess), protection
                 (signed, encrypted, plain, id, unknown), summary, fields (name,
                 value; personal data cut down, credentials hidden), personal,
@@ -59,3 +65,5 @@ Exit codes:
                 likely: a weak point changes the exit code, a note does not
   weak, notes   the counts of findings
   not_known     what the value cannot show
+  judged        false when the format is not known for certain, so that no weak
+  point does not mean fine

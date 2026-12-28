@@ -38,6 +38,8 @@ pub struct ItemReport {
     pub cookie: Option<Judgement>,
     pub known_secrets: Option<KnownSecrets>,
     pub not_known: Vec<String>,
+    pub taken_off: Vec<String>,
+    pub judged: bool,
 }
 
 impl ItemReport {
@@ -78,7 +80,8 @@ pub fn known_secret_finding(hit: &Hit) -> Finding {
     )
 }
 
-fn detect(item: &Item, name: &mut Option<String>, context: Context) -> Vec<Candidate> {
+fn detect(item: &Item, name: &mut Option<Zeroizing<String>>, context: Context) -> Vec<Candidate> {
+    let scheme = item.scheme.as_ref().map(|scheme| scheme.as_str());
     if item.value.is_empty() {
         return vec![
             Candidate::new(
@@ -95,8 +98,8 @@ fn detect(item: &Item, name: &mut Option<String>, context: Context) -> Vec<Candi
     };
     let mut subject = Subject {
         value,
-        name: name.as_deref(),
-        scheme: item.scheme.as_deref(),
+        name: name.as_ref().map(|name| name.as_str()),
+        scheme,
         context,
     };
     let mut candidates = formats::detect(&subject);
@@ -110,11 +113,19 @@ fn detect(item: &Item, name: &mut Option<String>, context: Context) -> Vec<Candi
         && item.attributes.is_none()
         && !certain(&candidates)
     {
-        let whole = Zeroizing::new(format!("{}={value}", name.as_deref().unwrap_or("")));
+        let whole = Zeroizing::new(format!(
+            "{}={value}",
+            name.as_ref().map_or("", |name| name.as_str())
+        ));
         subject.value = &whole;
         subject.name = None;
         let alternative = formats::detect(&subject);
-        if certain(&alternative) {
+        let likely = |found: &[Candidate]| {
+            found
+                .iter()
+                .any(|candidate| candidate.confidence >= Confidence::Likely)
+        };
+        if certain(&alternative) || (likely(&alternative) && !likely(&candidates)) {
             candidates = alternative;
             *name = None;
         }
@@ -137,6 +148,7 @@ fn try_known(candidates: &mut [Candidate]) -> Option<KnownSecrets> {
             .find(|candidate| candidate.verifier.is_some())
     {
         first.find(known_secret_finding(hit));
+        first.confidence = Confidence::Certain;
     }
     tried.then(|| KnownSecrets {
         tried: secrets::LIST.len(),
@@ -144,7 +156,9 @@ fn try_known(candidates: &mut [Candidate]) -> Option<KnownSecrets> {
     })
 }
 
-/// A line that deletes the cookie or has no value is not judged, and a value that is not known to be a session is not called weak.
+/// A line that deletes the cookie or has no value is not judged, and a cookie whose name does not say that it is a session
+/// is not called weak. Returns whether the answer can claim that nothing is weak: the format is known for certain, or the
+/// value is not a session.
 fn weigh(
     item: &Item,
     name: Option<&str>,
@@ -152,12 +166,13 @@ fn weigh(
     candidates: &mut [Candidate],
     cookie: &mut Option<Judgement>,
     not_known: &mut Vec<String>,
-) {
+) -> bool {
     let deleted = item
         .attributes
         .as_ref()
         .is_some_and(|attributes| attributes.deletes(context.now));
-    if deleted || item.value.is_empty() {
+    let empty = deleted || item.value.is_empty();
+    if empty {
         for candidate in candidates.iter_mut() {
             candidate.findings.clear();
         }
@@ -170,12 +185,19 @@ fn weigh(
             }
         }
     }
-    let unrecognised = candidates
-        .first()
-        .is_none_or(|candidate| candidate.format == "unknown");
-    if unrecognised && name.is_some_and(|name| !session_like(name)) {
+    let other = name.is_some_and(|name| !session_like(name));
+    if other && !empty {
         for candidate in candidates.iter_mut() {
-            soften(&mut candidate.findings);
+            let (shape, rest): (Vec<Finding>, Vec<Finding>) =
+                std::mem::take(&mut candidate.findings)
+                    .into_iter()
+                    .partition(|finding| {
+                        finding.id.starts_with("SP-ID-") || finding.id == "SP-UNSIGNED-READABLE"
+                    });
+            let mut shape = shape;
+            soften(&mut shape);
+            candidate.findings = rest;
+            candidate.findings.extend(shape);
         }
         if let Some(judgement) = cookie {
             soften(&mut judgement.findings);
@@ -185,77 +207,156 @@ fn weigh(
                 .to_owned(),
         );
     }
+    empty
+        || other
+        || candidates
+            .first()
+            .is_some_and(|candidate| candidate.confidence == Confidence::Certain)
 }
 
+const NAME_HINTS: &[(&str, &str)] = &[
+    (
+        "phpsessid",
+        "PHPSESSID is the usual id of PHP: a random id, and the data is kept on the server",
+    ),
+    (
+        "jsessionid",
+        "JSESSIONID is the usual id of a Java server: a random id, and the data is kept on the server",
+    ),
+    (
+        "asp.net_sessionid",
+        "ASP.NET_SessionId is the usual id of ASP.NET sessions: a random id, and the data is kept on the server",
+    ),
+    (
+        "sessionid",
+        "sessionid is the usual id of a Django session that is kept on the server: a random id, and the data is on the server",
+    ),
+    (
+        "connect.sid",
+        "connect.sid is the usual id of an Express session",
+    ),
+];
+
 pub fn analyze(item: &Item, context: Context, try_secrets: bool) -> ItemReport {
-    let mut name = item.name.clone();
+    let mut name: Option<Zeroizing<String>> = item.name.clone();
     let mut candidates = detect(item, &mut name, context);
     let known_secrets = if try_secrets {
         try_known(&mut candidates)
     } else {
         None
     };
-    let mut cookie = item.attributes.as_ref().map(|attributes| {
-        cookie::judge(
-            name.as_deref().unwrap_or(""),
-            item.size,
-            attributes,
-            context,
-        )
-    });
+    let name_text = name.as_ref().map(|name| name.as_str());
+    let mut cookie = item
+        .attributes
+        .as_ref()
+        .map(|attributes| cookie::judge(name_text.unwrap_or(""), item.size, attributes, context));
     let mut not_known = not_known(
         &candidates,
         cookie.is_some(),
         try_secrets,
         known_secrets.as_ref(),
     );
-    weigh(
+    if let Some(hint) = name_text.and_then(|name| {
+        NAME_HINTS
+            .iter()
+            .find(|(known, _)| known.eq_ignore_ascii_case(name))
+            .map(|(_, hint)| *hint)
+    }) && let Some(first) = candidates
+        .first_mut()
+        .filter(|first| first.format == "unknown")
+    {
+        first.fact(hint);
+    }
+    let judged = weigh(
         item,
-        name.as_deref(),
+        name_text,
         context,
         &mut candidates,
         &mut cookie,
         &mut not_known,
     );
-    let shown_name = name.filter(|name| {
-        item.source != Source::Bare || item.attributes.is_some() || cookie::is_common_name(name)
-    });
+    let shown_name = name_text
+        .filter(|name| {
+            item.source != Source::Bare || item.attributes.is_some() || cookie::is_common_name(name)
+        })
+        .map(str::to_owned);
     ItemReport {
         source: item.source,
         name: shown_name,
-        scheme: item.scheme.clone().filter(|scheme| {
-            KNOWN_SCHEMES
-                .iter()
-                .any(|known| known.eq_ignore_ascii_case(scheme))
-        }),
+        scheme: item
+            .scheme
+            .as_ref()
+            .map(|scheme| scheme.as_str())
+            .filter(|scheme| {
+                KNOWN_SCHEMES
+                    .iter()
+                    .any(|known| known.eq_ignore_ascii_case(scheme))
+            })
+            .map(str::to_owned),
         size: item.size,
         url_decoded: item.url_decoded,
         candidates,
         cookie,
         known_secrets,
         not_known,
+        taken_off: item.taken_off.clone(),
+        judged,
     }
 }
 
 const SESSION_WORDS: &[&str] = &[
+    "session",
     "sess",
+    "sessid",
+    "sessionid",
     "sid",
     "auth",
+    "authtoken",
     "token",
     "jwt",
     "login",
     "remember",
-    "secret",
     "ticket",
     "credential",
-    "key",
-    "user",
-    "account",
+    "credentials",
+    "secret",
+];
+const OTHER_WORDS: &[&str] = &[
+    "consent",
+    "lang",
+    "language",
+    "locale",
+    "theme",
+    "pref",
+    "prefs",
+    "preference",
+    "preferences",
+    "gdpr",
+    "optanon",
+    "cookieconsent",
+    "banner",
+    "tracking",
+    "analytics",
+    "ga",
+    "gid",
 ];
 
+/// Whether the name of a cookie says that it holds a session: whole words, not pieces of words.
 fn session_like(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    SESSION_WORDS.iter().any(|word| lower.contains(word))
+    let lower = crate::text::lower(name);
+    let words: Vec<&str> = lower
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect();
+    if words.iter().any(|word| OTHER_WORDS.contains(word)) {
+        return false;
+    }
+    words.iter().any(|word| {
+        SESSION_WORDS.contains(word)
+            || word.ends_with("sessid")
+            || word.ends_with("sessionid")
+            || word.ends_with("session")
+    })
 }
 
 /// A value that is not known to be a session cookie, such as one of a whole Cookie header, is not told to be weak.
