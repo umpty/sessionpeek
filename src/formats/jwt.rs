@@ -129,7 +129,7 @@ fn signed(
             scheme: Scheme::Jwt,
             mac,
             message: Zeroizing::new(format!("{}.{}", parts[0], parts[1]).into_bytes()),
-            signature: signature,
+            signature,
             name: subject.name.map(str::to_owned),
         });
     }

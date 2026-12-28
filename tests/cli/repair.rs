@@ -341,10 +341,9 @@ fn text_that_anybody_can_read_and_change_is_weak_in_every_dress() {
     weak_and_named(&b64std(text.as_bytes()), "readable-text");
     weak_and_named(&b64url(text.as_bytes()), "readable-text");
     weak_and_named("user=alice&role=admin&exp=1799", "readable-text");
-    let hex: String = text.bytes().map(|byte| format!("{byte:02x}")).collect();
+    let hex = crate::common::hex(text.as_bytes());
     weak_and_named(&hex, "readable-text");
-    let json_hex: String =
-        br#"{"user":"alice","role":"admin"}"#.iter().map(|byte| format!("{byte:02x}")).collect();
+    let json_hex = crate::common::hex(br#"{"user":"alice","role":"admin"}"#);
     weak_and_named(&json_hex, "json");
     weak_and_named(r#"j:{"user":"alice","role":"admin"}"#, "json");
 }

@@ -249,7 +249,7 @@ pub fn parse(input: &Secret) -> Result<Parsed, InputError> {
                 ));
             }
             Some(("cookie", rest)) => {
-                cookie_header(rest, Source::Cookie, "read as a Cookie header", &mut items)
+                cookie_header(rest, Source::Cookie, "read as a Cookie header", &mut items);
             }
             Some((_, rest)) => items.push(authorization(rest)),
             None => bare(line, &mut items),

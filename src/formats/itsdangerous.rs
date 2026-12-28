@@ -27,6 +27,27 @@ fn digest(length: usize) -> Option<(&'static str, Option<Mac>)> {
     }
 }
 
+fn time_facts(candidate: &mut Candidate, stamp: (i64, bool), object: bool, now: i64) {
+    let (moment, from_2011) = stamp;
+    candidate.issued = Some(moment);
+    let until = moment + FLASK_DEFAULT_LIFETIME;
+    candidate.expires = object.then_some(until);
+    candidate.fact(format!("made {}", time::format_utc(moment)));
+    if object {
+        candidate.fact(format!(
+            "if this is a Flask session: Flask accepts it for 31 days by default, here until {} ({}); Starlette and FastAPI sessions use 14 days; the application can set another time",
+            time::format_utc(until),
+            time::relative(now, until)
+        ));
+    } else {
+        candidate.fact("how long it is accepted is set by the application");
+    }
+    if from_2011 {
+        candidate.fact("its time counts from 2011, as itsdangerous before 1.1 did: a guess from the size of the number");
+        candidate.find(Finding::note("SP-ITSDANGEROUS-OLD", "written by an itsdangerous older than 1.1: the library and the framework have had fixes since"));
+    }
+}
+
 pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
     let value = subject.value;
     let (compressed, rest) = value
@@ -100,25 +121,7 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
         _ => {}
     }
     if timed {
-        let (moment, from_2011) = stamp;
-        candidate.issued = Some(moment);
-        let until = moment + FLASK_DEFAULT_LIFETIME;
-        candidate.expires = object.then_some(until);
-        candidate.fact(format!("made {}", time::format_utc(moment)));
-        if object {
-            candidate.fact(format!(
-                "if this is a Flask session: Flask accepts it for 31 days by default, here until {} ({}); Starlette and FastAPI sessions use 14 days; the application can set another time",
-                time::format_utc(until),
-                time::relative(subject.context.now, until)
-            ));
-        } else {
-            candidate.fact("how long it is accepted is set by the application");
-            candidate.expires = None;
-        }
-        if from_2011 {
-            candidate.fact("its time counts from 2011, as itsdangerous before 1.1 did: a guess from the size of the number");
-            candidate.find(Finding::note("SP-ITSDANGEROUS-OLD", "written by an itsdangerous older than 1.1: the library and the framework have had fixes since"));
-        }
+        time_facts(&mut candidate, stamp, object, subject.context.now);
     } else {
         candidate.fact("no time inside: the signature never ends by itself");
     }
@@ -129,7 +132,7 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
             scheme: Scheme::Itsdangerous,
             mac,
             message: Zeroizing::new(value.as_bytes()[..message_end].to_vec()),
-            signature: signature,
+            signature,
             name: subject.name.map(str::to_owned),
         });
     }

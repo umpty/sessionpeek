@@ -113,6 +113,10 @@ pub fn main() -> ExitCode {
 
 /// Overwrites the part of the stack that the analysis used, where the code that hashes leaves pieces of what it was given.
 #[inline(never)]
+#[expect(
+    clippy::large_stack_arrays,
+    reason = "the stack is what is overwritten"
+)]
 pub fn scrub_stack() {
     let mut pad = zeroize::Zeroizing::new([0xa5u8; 96 * 1024]);
     std::hint::black_box(&mut *pad);
