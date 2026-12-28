@@ -328,6 +328,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_last_cleaner_catches_what_a_reader_missed() {
+        let mut candidate = Candidate::new(
+            "x",
+            "title \u{1b}[31m red \u{202e}",
+            Confidence::Certain,
+            crate::model::Protection::Plain,
+        );
+        candidate.fact("fact with a \u{7}bell and a name \u{200b}");
+        let report = ItemReport {
+            source: Source::Bare,
+            name: Some("na\u{1b}me".to_owned()),
+            scheme: None,
+            size: 1,
+            url_decoded: 0,
+            candidates: vec![candidate],
+            cookie: None,
+            known_secrets: None,
+            not_known: vec!["not \u{85} known".to_owned()],
+        };
+        let shown = text(&[report], 0);
+        assert!(
+            shown
+                .chars()
+                .all(|character| character == '\n' || (' '..='~').contains(&character)),
+            "{shown:?}"
+        );
+        assert!(shown.contains("title \\u{1b}[31m red \\u{202e}"), "{shown}");
+    }
+
+    #[test]
     fn quotes_json_and_writes_everything_outside_ascii_as_escapes() {
         assert_eq!(quote("a\"b\\c\n"), "\"a\\\"b\\\\c\\u000a\"");
         assert_eq!(quote("\u{e9}\u{1f600}"), "\"\\u00e9\\ud83d\\ude00\"");

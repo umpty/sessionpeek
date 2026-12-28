@@ -167,7 +167,8 @@ pub fn parse(input: &Secret) -> Result<Parsed, InputError> {
     let text = input
         .as_text()
         .filter(|text| !text.contains('\0'))
-        .ok_or(InputError::NotText)?;
+        .ok_or(InputError::NotText)?
+        .trim_start_matches('\u{feff}');
     let lines: Vec<&str> = text
         .lines()
         .map(str::trim)
@@ -257,7 +258,11 @@ fn set_cookie(text: &str, source: Source) -> Item {
     let mut parts = text.split(';').map(str::trim);
     let first = parts.next().unwrap_or("");
     let attributes = parse_attributes(parts);
-    match name_value(first) {
+    let empty = first
+        .split_once('=')
+        .filter(|(name, value)| is_cookie_name(name.trim()) && value.trim().is_empty())
+        .map(|(name, _)| name.trim());
+    match name_value(first).or_else(|| empty.map(|name| (name, ""))) {
         Some((name, value)) => item(source, Some(name), value, Some(attributes)),
         None => item(
             source,
@@ -449,6 +454,14 @@ mod tests {
             parse(&Secret::from_slice(many.as_bytes())).err(),
             Some(InputError::TooMany)
         );
+    }
+
+    #[test]
+    fn a_byte_order_mark_and_windows_line_ends_are_not_part_of_the_value() {
+        let result = parsed("\u{feff}Set-Cookie: a=b; Secure\r\nSet-Cookie: c=d\r\n");
+        assert_eq!(result.items.len(), 2);
+        assert_eq!(result.items[0].name.as_deref(), Some("a"));
+        assert_eq!(value(&result.items[1]), "d");
     }
 
     #[test]

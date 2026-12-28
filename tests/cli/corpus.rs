@@ -156,12 +156,14 @@ fn django_signed_cookies_with_plain_text_are_a_guess() {
             (candidate.format, candidate.confidence),
             ("django", Confidence::Guess)
         );
+        let plain = text(&row, "text");
+        let masked = format!("{}*** ({} characters)", &plain[..1], plain.len());
         assert!(
-            candidate
-                .facts
-                .iter()
-                .any(|fact| fact.contains(&text(&row, "text")))
+            candidate.facts.iter().any(|fact| fact.contains(&masked)),
+            "{:?}",
+            candidate.facts
         );
+        assert!(!candidate.facts.iter().any(|fact| fact.contains(&plain)));
     }
 }
 

@@ -4,7 +4,7 @@ use zeroize::Zeroizing;
 
 use super::{Parsed, Subject, attach, opaque, parse_json, too_deep_fact};
 use crate::b64::{self, Alphabet};
-use crate::content::{self, Rendered};
+use crate::content;
 use crate::model::{Candidate, Confidence, Mac, Protection, Scheme, Verifier};
 
 pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
@@ -48,7 +48,7 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
             .findings
             .extend(opaque::findings(&analysis, inner));
         if !named && !analysis.looks_random_id() {
-            let shown = content::string(&mut Rendered::default(), "value", inner);
+            let shown = content::masked_text(inner);
             candidate.fact(format!("the signed text is {shown}"));
         }
     }

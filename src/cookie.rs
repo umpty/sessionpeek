@@ -29,6 +29,15 @@ pub struct Attributes {
     pub partitioned: bool,
 }
 
+impl Attributes {
+    pub fn deletes(&self, now: i64) -> bool {
+        self.max_age.map_or_else(
+            || self.expires.is_some_and(|moment| moment <= now),
+            |seconds| seconds <= 0,
+        )
+    }
+}
+
 pub fn parse_attributes<'a>(parts: impl Iterator<Item = &'a str>) -> Attributes {
     let mut attributes = Attributes::default();
     for part in parts {
@@ -117,7 +126,9 @@ fn lifetime(
                 .map(|moment| (moment.saturating_sub(context.now), "Expires"))
         });
     match lifetime {
-        Some((seconds, _)) if seconds <= 0 => facts.push("this line deletes the cookie".to_owned()),
+        Some((seconds, _)) if seconds <= 0 => {
+            facts.push("this line deletes the cookie, so its flags are not judged".to_owned());
+        }
         Some((seconds, source)) => {
             facts.push(format!("the browser keeps it for {} ({source})", time::format_duration(seconds)));
             if seconds > LONG_LIFETIME {
@@ -262,6 +273,9 @@ pub fn judge(name: &str, size: usize, attributes: &Attributes, context: Context)
             "name with {prefix}"
         )),
     );
+    if attributes.deletes(context.now) {
+        findings.clear();
+    }
     Judgement {
         status,
         facts,
@@ -349,11 +363,7 @@ mod tests {
             "Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0",
             "__Host-a",
         );
-        assert!(
-            judgement
-                .facts
-                .contains(&"this line deletes the cookie".to_owned())
-        );
+        assert!(judgement.facts[0].contains("deletes the cookie"));
         let judgement = judged(
             "Path=/; Secure; HttpOnly; SameSite=Lax; Expires=Mon, 28 Dec 2026 17:21:20 GMT",
             "__Host-a",
@@ -366,6 +376,15 @@ mod tests {
                 .iter()
                 .any(|fact| fact.contains("could not be read"))
         );
+    }
+
+    #[test]
+    fn a_line_that_deletes_the_cookie_is_not_judged() {
+        let judgement = judged("Max-Age=0", "sid");
+        assert_eq!(judgement.findings.len(), 0);
+        assert!(judgement.facts[0].contains("deletes the cookie"));
+        let judgement = judged("Expires=Thu, 01 Jan 1970 00:00:00 GMT", "sid");
+        assert_eq!(judgement.findings.len(), 0);
     }
 
     #[test]

@@ -37,7 +37,7 @@ None of them recognises the format by itself across frameworks, says in words wh
 
 ## Stack
 
-Rust: one static binary for people who are not going to install a language runtime to look at a cookie, instant start, and bounded work on hostile input ([stack.md](https://github.com/umpty/handbook/blob/main/stack.md)). Not a web page: people must not get used to pasting live tokens into pages. Python was ruled out because of the one binary, and because the values it reads are the kind that must not be in an interpreter's history or in a package cache of crash reports.
+Rust: one static binary for people who are not going to install a language runtime to look at a cookie, instant start, and bounded work on hostile input ([stack.md](https://github.com/umpty/handbook/blob/main/stack.md)). Not a web page: people must not get used to pasting live tokens into pages. Python was ruled out because of the one binary.
 
 ## Scope
 
@@ -92,6 +92,7 @@ Out of scope: the terminal, the pipe and the kernel keep their own copies of wha
 - **Confidence.** A format is certain when its structure and the content inside it check out, likely when only the structure does, and a guess when the shape alone fits. A Django signed text and an itsdangerous value without a readable payload are guesses: a random string of the same shape looks the same.
 - **A hand written JSON reader.** It keeps repeated names, which programs read differently, and it stops at fixed limits.
 - **Names of cookies.** A name is printed when the line says that it is one. In a bare `a=b` it is only printed when it is a common cookie name, because it may be the first piece of a value.
+- **Not every cookie is a session.** A whole Cookie header or response holds `theme=dark` and `_ga=...` next to the session. A value that no format fits, under a name that does not look like a session, gets notes where a session cookie would get weak points. A line that deletes a cookie or has no value is not judged, because its flags do not matter.
 - **Time.** `--at` judges as of a given time, so that results do not depend on the clock.
 
 ## Deviations

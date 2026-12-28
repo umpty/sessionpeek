@@ -314,3 +314,37 @@ fn collect(path: &Path, out: &mut Vec<(String, String)>) {
         }
     }
 }
+
+#[test]
+fn every_finding_in_the_code_is_in_the_document_with_its_severity() {
+    let root = env!("CARGO_MANIFEST_DIR");
+    let document = fs::read_to_string(format!("{root}/docs/findings.md")).unwrap();
+    let mut sources = Vec::new();
+    collect(Path::new(&format!("{root}/src")), &mut sources);
+    let mut found = 0;
+    for (path, text) in sources {
+        let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        for (severity, call) in [("weak", "Finding::weak("), ("note", "Finding::note(")] {
+            for part in flat.split(call).skip(1) {
+                let id = part
+                    .trim_start()
+                    .trim_start_matches('"')
+                    .split('"')
+                    .next()
+                    .unwrap();
+                if !id.starts_with("SP-") {
+                    continue;
+                }
+                found += 1;
+                let row = document
+                    .lines()
+                    .find(|line| line.starts_with(&format!("| {id} |")))
+                    .unwrap_or_else(|| panic!("{id} in {path} is not in docs/findings.md"));
+                if !path.ends_with("analyze.rs") {
+                    assert!(row.contains(&format!("| {severity} |")), "{id}: {row}");
+                }
+            }
+        }
+    }
+    assert!(found > 40, "{found}");
+}

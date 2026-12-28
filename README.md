@@ -100,7 +100,9 @@ Personal data is cut down: an email address keeps its first letter and its domai
 
 ### Weak points and notes
 
-A **weak point** is certain from what is visible, and gives exit code 1: `alg` `none`, a signature that is empty, a token that never ends, a name twice in the token, a secret from the list, a serialized Java or Python object, an id of fewer than 64 bits or with a pattern, and in a Set-Cookie line a missing `Secure`, a missing `HttpOnly` (not on a cookie named like a CSRF token), `SameSite=None` without `Secure`, a `__Host-` name that the browser would refuse, a cookie above 4096 bytes. A **note** is advice, such as a missing `SameSite` or a name without a prefix, and never changes the exit code. Every finding has an identifier such as `SP-JWT-NONE` that stays the same.
+A **weak point** is certain from what is visible, and gives exit code 1: `alg` `none`, a signature that is empty, a token that never ends, a name twice in the token, a secret from the list, a serialized Java or Python object, an id of fewer than 64 bits or with a pattern, and in a Set-Cookie line a missing `Secure`, a missing `HttpOnly` (not on a cookie named like a CSRF token), `SameSite=None` without `Secure`, a `__Host-` name that the browser would refuse, a cookie above 4096 bytes. A **note** is advice, such as a missing `SameSite` or a name without a prefix, and never changes the exit code. Every finding has an identifier such as `SP-JWT-NONE` that stays the same, and [docs/findings.md](docs/findings.md) lists them all.
+
+In a `Cookie` header or a response with several cookies, a cookie whose value is not recognised and whose name does not look like a session (`theme`, `lang`, `_ga`) is not called weak: what would be weak becomes a note that starts with `if this is a session cookie`. A line that deletes a cookie, or that has no value, is not judged at all.
 
 It never says that a value is safe. What cannot be seen from the value is listed under `Not known`: whether the server checks the signature at all, whether it enforces the time, whether sign out ends the session, how the secret was chosen. Without a Set-Cookie line the flags and the lifetime of the cookie are listed there too.
 
@@ -131,7 +133,7 @@ The value is a secret and is treated like one.
 
 ### Test values
 
-`tests/fixtures` holds over a thousand values made by the real frameworks with keys of our own, and the truth that the framework wrote down when it made them: Flask 3 and itsdangerous 0.24, Django 6, PyJWT, jwcrypto, Express with express-session, cookie-session and cookie-parser, Rails 8 in both formats, Laravel 13, Plug and Phoenix, ASP.NET Core 10, and the serializers of Java and Python. `tests/generate` has the scripts that made them. A test reads each value and compares the answer with that truth. Another gives 1,000 random values of the shapes of these formats and expects that none of them is named a format. A format that this tool recognises but that was never made by the real framework in this corpus is not claimed.
+`tests/fixtures` holds over a thousand values made by the real frameworks with keys of our own, and the truth that the framework wrote down when it made them: Flask 3.1.3 with itsdangerous 2.2.0 and 0.24, Django 6.1.4, PyJWT 2.15.1, jwcrypto 1.6.4, Rails 8.1.4.1 in both formats, Laravel 13.49.0, ASP.NET Core 10 and the serializers of Java 25 and Python 3.13, and Express with express-session, cookie-session and cookie-parser, Plug and Phoenix in the versions that were current on 2026-12-28. `tests/generate` has the scripts that made them. A test reads each value and compares the answer with that truth. Another gives 1,000 random values of the shapes of these formats and expects that none of them is named a format. A format that this tool recognises but that was never made by the real framework in this corpus is not claimed.
 
 ## Speed
 

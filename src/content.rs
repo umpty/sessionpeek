@@ -190,6 +190,11 @@ pub fn string(rendered: &mut Rendered, key: &str, value: &str) -> String {
     text::clean(value, 64)
 }
 
+/// A text that is signed but not hidden, such as the value of a signed cookie: one letter and the length.
+pub fn masked_text(value: &str) -> String {
+    email(value).unwrap_or_else(|| initial(value, value.chars().count()))
+}
+
 fn word_in(key: &str, word: &str) -> bool {
     key.split(|character: char| !character.is_ascii_alphanumeric())
         .any(|part| {

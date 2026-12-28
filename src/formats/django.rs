@@ -5,7 +5,7 @@ use zeroize::Zeroizing;
 use super::itsdangerous::plausible;
 use super::{Inflated, Parsed, Subject, attach, inflate, parse_json, too_deep_fact};
 use crate::b64::{self, Alphabet};
-use crate::content::{self, Rendered};
+use crate::content;
 use crate::model::{Candidate, Confidence, Finding, Mac, Protection, Scheme, Verifier};
 use crate::time;
 
@@ -79,11 +79,8 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
     match parsed {
         Some(Parsed::Json(json)) => attach(&mut candidate, &json),
         _ if decoded.is_none() => {
-            let mut rendered = Rendered::default();
-            let shown = content::string(&mut rendered, "value", body);
+            let shown = content::masked_text(body);
             candidate.fact(format!("the signed text is {shown}"));
-            candidate.personal = rendered.personal;
-            super::readable_personal(&mut candidate);
         }
         _ => candidate
             .fact("the signed value is not JSON, so it was not read (pickle in old versions?)"),

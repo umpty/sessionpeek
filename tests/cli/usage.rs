@@ -379,3 +379,56 @@ fn escape_codes_and_invisible_characters_in_a_value_are_written_out() {
     assert!(result.stdout.contains("\\u{1b}"), "{}", result.stdout);
     assert!(result.stdout.contains("\\u{202e}"), "{}", result.stdout);
 }
+
+#[test]
+fn a_cookie_that_is_not_known_to_be_a_session_is_not_called_weak() {
+    let strong = "kF3x9Qm2LpA8vR7tYw1ZcB5n";
+    let header = format!("Cookie: theme=dark; lang=en; _ga=GA1.2.1234.5678; __Host-sid={strong}\n");
+    let result = run(&[], &header);
+    assert_eq!(result.code, Some(0), "{}", result.stdout);
+    assert!(
+        result
+            .stdout
+            .contains("if this is a session cookie: too short"),
+        "{}",
+        result.stdout
+    );
+    assert!(result.stdout.contains("0 weak points"), "{}", result.stdout);
+    let result = run(&[], "Set-Cookie: theme=dark; Path=/");
+    assert_eq!(result.code, Some(0), "{}", result.stdout);
+    assert!(
+        result
+            .stdout
+            .contains("if this is a session cookie: Secure is missing"),
+        "{}",
+        result.stdout
+    );
+    let result = run(&[], "Set-Cookie: sessionid=abc; Path=/");
+    assert_eq!(result.code, Some(1), "{}", result.stdout);
+    let result = run(&[], "abc");
+    assert_eq!(result.code, Some(1), "{}", result.stdout);
+}
+
+#[test]
+fn a_line_that_deletes_a_cookie_has_no_weak_point_and_no_value() {
+    for line in [
+        "Set-Cookie: sid=; Max-Age=0; Path=/",
+        "Set-Cookie: sid=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/",
+        "Set-Cookie: sid=deleted; Max-Age=0",
+    ] {
+        let result = run(&[], line);
+        assert_eq!(result.code, Some(0), "{line}\n{}", result.stdout);
+        assert!(
+            result.stdout.contains("deletes the cookie"),
+            "{}",
+            result.stdout
+        );
+    }
+    let result = run(&[], "Set-Cookie: sid=; Path=/");
+    assert_eq!(result.code, Some(0), "{}", result.stdout);
+    assert!(
+        result.stdout.contains("the cookie has no value"),
+        "{}",
+        result.stdout
+    );
+}

@@ -9,7 +9,7 @@ trap 'docker rm -f "$name" > /dev/null 2>&1 || true' EXIT
 docker rm -f "$name" > /dev/null 2>&1 || true
 docker run -d --name "$name" --cpus 3 --memory 2g --pids-limit 1024 rust:1.100-trixie sleep 7200 > /dev/null
 docker exec "$name" mkdir -p /w
-for path in Cargo.toml Cargo.lock rust-toolchain.toml src fuzz tests/fixtures; do
+for path in Cargo.toml Cargo.lock rust-toolchain.toml src benches fuzz tests/fixtures; do
   docker exec "$name" mkdir -p "/w/$(dirname "$path")"
   docker cp "$here/$path" "$name:/w/$path"
 done
