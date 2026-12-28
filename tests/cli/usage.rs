@@ -453,3 +453,12 @@ fn the_examples_in_the_readme_are_what_the_program_says() {
     let input = command.split('\'').nth(1).unwrap();
     assert_eq!(run(&[], input).stdout, expected);
 }
+
+#[test]
+fn the_documents_give_the_size_of_the_list_of_known_secrets() {
+    let count = sessionpeek::secrets::LIST.len();
+    for file in ["README.md", "docs/brief.md"] {
+        let text = fs::read_to_string(format!("{}/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        assert!(text.contains(&format!("{count} secrets")), "{file}");
+    }
+}
