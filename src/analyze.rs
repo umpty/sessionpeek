@@ -78,41 +78,9 @@ pub fn known_secret_finding(hit: &Hit) -> Finding {
     )
 }
 
-pub fn analyze(item: &Item, context: Context, try_secrets: bool) -> ItemReport {
-    let mut name = item.name.clone();
-    let mut candidates = Vec::new();
-    if let Some(value) = item.value.as_text() {
-        let mut subject = Subject {
-            value,
-            name: name.as_deref(),
-            scheme: item.scheme.as_deref(),
-            context,
-        };
-        candidates = formats::detect(&subject);
-        if item.source == Source::Bare
-            && name.is_some()
-            && item.attributes.is_none()
-            && !candidates
-                .iter()
-                .any(|candidate| candidate.confidence == Confidence::Certain)
-        {
-            let whole = Zeroizing::new(format!("{}={value}", name.as_deref().unwrap_or("")));
-            subject.value = &whole;
-            subject.name = None;
-            let alternative = formats::detect(&subject);
-            if alternative
-                .iter()
-                .any(|candidate| candidate.confidence == Confidence::Certain)
-            {
-                candidates = alternative;
-                name = None;
-            }
-        }
-    } else {
-        candidates.push(formats::opaque::candidate(""));
-    }
+fn detect(item: &Item, name: &mut Option<String>, context: Context) -> Vec<Candidate> {
     if item.value.is_empty() {
-        candidates = vec![
+        return vec![
             Candidate::new(
                 "unknown",
                 "No value",
@@ -122,32 +90,111 @@ pub fn analyze(item: &Item, context: Context, try_secrets: bool) -> ItemReport {
             .summary("the cookie has no value"),
         ];
     }
-
-    let mut known_secrets = None;
-    if try_secrets {
-        let mut tried = false;
-        let mut hit = None;
-        for candidate in &candidates {
-            if let Some(verifier) = &candidate.verifier {
-                tried = true;
-                hit = hit.or_else(|| secrets::try_known(verifier));
-            }
-        }
-        if tried {
-            known_secrets = Some(KnownSecrets {
-                tried: secrets::LIST.len(),
-                hit,
-            });
+    let Some(value) = item.value.as_text() else {
+        return vec![formats::opaque::candidate("")];
+    };
+    let mut subject = Subject {
+        value,
+        name: name.as_deref(),
+        scheme: item.scheme.as_deref(),
+        context,
+    };
+    let mut candidates = formats::detect(&subject);
+    let certain = |found: &[Candidate]| {
+        found
+            .iter()
+            .any(|candidate| candidate.confidence == Confidence::Certain)
+    };
+    if item.source == Source::Bare
+        && name.is_some()
+        && item.attributes.is_none()
+        && !certain(&candidates)
+    {
+        let whole = Zeroizing::new(format!("{}={value}", name.as_deref().unwrap_or("")));
+        subject.value = &whole;
+        subject.name = None;
+        let alternative = formats::detect(&subject);
+        if certain(&alternative) {
+            candidates = alternative;
+            *name = None;
         }
     }
-    if let Some(KnownSecrets { hit: Some(hit), .. }) = &known_secrets
+    candidates
+}
+
+fn try_known(candidates: &mut [Candidate]) -> Option<KnownSecrets> {
+    let mut tried = false;
+    let mut hit = None;
+    for candidate in candidates.iter() {
+        if let Some(verifier) = &candidate.verifier {
+            tried = true;
+            hit = hit.or_else(|| secrets::try_known(verifier));
+        }
+    }
+    if let Some(hit) = &hit
         && let Some(first) = candidates
             .iter_mut()
             .find(|candidate| candidate.verifier.is_some())
     {
         first.find(known_secret_finding(hit));
     }
+    tried.then(|| KnownSecrets {
+        tried: secrets::LIST.len(),
+        hit,
+    })
+}
 
+/// A line that deletes the cookie or has no value is not judged, and a value that is not known to be a session is not called weak.
+fn weigh(
+    item: &Item,
+    name: Option<&str>,
+    context: Context,
+    candidates: &mut [Candidate],
+    cookie: &mut Option<Judgement>,
+    not_known: &mut Vec<String>,
+) {
+    let deleted = item
+        .attributes
+        .as_ref()
+        .is_some_and(|attributes| attributes.deletes(context.now));
+    if deleted || item.value.is_empty() {
+        for candidate in candidates.iter_mut() {
+            candidate.findings.clear();
+        }
+        if let Some(judgement) = cookie {
+            judgement.findings.clear();
+            if !deleted {
+                judgement
+                    .facts
+                    .push("the cookie has no value, so its flags are not judged".to_owned());
+            }
+        }
+    }
+    let unrecognised = candidates
+        .first()
+        .is_none_or(|candidate| candidate.format == "unknown");
+    if unrecognised && name.is_some_and(|name| !session_like(name)) {
+        for candidate in candidates.iter_mut() {
+            soften(&mut candidate.findings);
+        }
+        if let Some(judgement) = cookie {
+            soften(&mut judgement.findings);
+        }
+        not_known.push(
+            "whether this is a session cookie: the name does not say so, so its weak points are only notes"
+                .to_owned(),
+        );
+    }
+}
+
+pub fn analyze(item: &Item, context: Context, try_secrets: bool) -> ItemReport {
+    let mut name = item.name.clone();
+    let mut candidates = detect(item, &mut name, context);
+    let known_secrets = if try_secrets {
+        try_known(&mut candidates)
+    } else {
+        None
+    };
     let mut cookie = item.attributes.as_ref().map(|attributes| {
         cookie::judge(
             name.as_deref().unwrap_or(""),
@@ -162,38 +209,14 @@ pub fn analyze(item: &Item, context: Context, try_secrets: bool) -> ItemReport {
         try_secrets,
         known_secrets.as_ref(),
     );
-    let deleted = item
-        .attributes
-        .as_ref()
-        .is_some_and(|attributes| attributes.deletes(context.now));
-    if deleted || item.value.is_empty() {
-        for candidate in &mut candidates {
-            candidate.findings.clear();
-        }
-        if let Some(judgement) = &mut cookie {
-            judgement.findings.clear();
-            if !deleted {
-                judgement
-                    .facts
-                    .push("the cookie has no value, so its flags are not judged".to_owned());
-            }
-        }
-    }
-    let unrecognised = candidates
-        .first()
-        .is_none_or(|candidate| candidate.format == "unknown");
-    if unrecognised && name.as_deref().is_some_and(|name| !session_like(name)) {
-        for candidate in &mut candidates {
-            soften(&mut candidate.findings);
-        }
-        if let Some(judgement) = &mut cookie {
-            soften(&mut judgement.findings);
-        }
-        not_known.push(
-            "whether this is a session cookie: the name does not say so, so its weak points are only notes"
-                .to_owned(),
-        );
-    }
+    weigh(
+        item,
+        name.as_deref(),
+        context,
+        &mut candidates,
+        &mut cookie,
+        &mut not_known,
+    );
     let shown_name = name.filter(|name| {
         item.source != Source::Bare || item.attributes.is_some() || cookie::is_common_name(name)
     });
