@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Values made by the real frameworks with fake keys, for the tests"
+paths = ['''tests/fixtures/''']
