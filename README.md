@@ -18,11 +18,13 @@ Run the same command again to update. With Homebrew: `brew install umpty/tap/ses
 
 ## Usage
 
-Copy the Set-Cookie line from the developer tools of the browser, or a cookie or token from your application, and pipe it in:
+Copy the Set-Cookie line from the developer tools of the browser, or a cookie or token from your application, and pipe it in. This line:
 
-```sh
-pbpaste | sessionpeek
 ```
+Set-Cookie: session=eyJ1c2VyX2lkIjo0NzExLCJlbWFpbCI6ImFsaWNlQGV4YW1wbGUuY29tIiwicm9sZSI6ImFkbWluIn0.azKJOA.i5fbZSLRHYOkA4nGM99tg7ps5Lk; Path=/; HttpOnly; SameSite=Lax
+```
+
+Run as `pbpaste | sessionpeek --at 2026-12-29T09:00:00Z`, it answers as below. `--at` fixes the time that it judges by, so that the example stays what it was when it was written: without it the time is now.
 
 ```
 cookie session (Set-Cookie)

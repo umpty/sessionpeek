@@ -432,3 +432,24 @@ fn a_line_that_deletes_a_cookie_has_no_weak_point_and_no_value() {
         result.stdout
     );
 }
+
+#[test]
+fn the_examples_in_the_readme_are_what_the_program_says() {
+    let path = format!("{}/README.md", env!("CARGO_MANIFEST_DIR"));
+    let readme = fs::read_to_string(path).unwrap();
+    let blocks: Vec<&str> = readme.split("```").skip(1).step_by(2).collect();
+    let first = blocks
+        .iter()
+        .position(|block| block.trim_start().starts_with("Set-Cookie: session="))
+        .unwrap();
+    let line = blocks[first].trim();
+    let answer = run(&["--at", "2026-12-29T09:00:00Z"], line);
+    assert_eq!(answer.stdout, blocks[first + 1].trim_start_matches('\n'));
+    let second = blocks
+        .iter()
+        .position(|block| block.starts_with("\n$ echo 'Set-Cookie: __Host-sid="))
+        .unwrap();
+    let (command, expected) = blocks[second].trim_start().split_once('\n').unwrap();
+    let input = command.split('\'').nth(1).unwrap();
+    assert_eq!(run(&[], input).stdout, expected);
+}
