@@ -281,7 +281,7 @@ fn a_semicolon_line_of_cookies_is_a_cookie_header_not_a_set_cookie_line() {
 fn lines_of_curl_with_a_marker_in_front_are_read() {
     let input = "* Connected to x\n> GET / HTTP/1.1\n< HTTP/1.1 200 OK\n< Set-Cookie: sid=kF3x9Qm2LpA8vR7tYw1ZcB5n; Path=/; Secure; HttpOnly; SameSite=Lax\n";
     let (code, values, text) = json(&[], input);
-    assert_eq!((code, values.len()), (Some(4), 1), "{text}");
+    assert_eq!((code, values.len()), (Some(0), 1), "{text}");
     assert_eq!(values[0]["source"], "set-cookie");
     let shown = run(&[], input);
     assert!(

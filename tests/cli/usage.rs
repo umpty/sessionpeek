@@ -73,12 +73,16 @@ fn prints_completions_and_the_manual_page() {
 }
 
 #[test]
-fn a_hardened_cookie_with_a_long_id_is_not_judged_and_the_exit_code_says_so() {
+fn a_hardened_cookie_with_a_long_id_is_in_order_and_only_an_id() {
     let result = run(&[], HARD_COOKIE);
-    assert_eq!(result.code, Some(4), "{}", result.stdout);
-    assert!(result.stdout.contains("not judged"), "{}", result.stdout);
+    assert_eq!(result.code, Some(0), "{}", result.stdout);
     assert!(
-        !result.stdout.contains("0 weak points"),
+        result.stdout.contains("cookie line: in order"),
+        "{}",
+        result.stdout
+    );
+    assert!(
+        result.stdout.contains("value: only an id"),
         "{}",
         result.stdout
     );

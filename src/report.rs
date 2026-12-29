@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use crate::analyze::ItemReport;
+use crate::analyze::{ItemReport, ValueStatus};
 use crate::input::Source;
 use crate::model::{Candidate, Confidence, Finding, Severity};
 use crate::text;
@@ -190,13 +190,31 @@ fn findings_text(out: &mut String, report: &ItemReport) {
         .filter(|finding| finding.severity == Severity::Weak)
         .count();
     let notes = findings.len() - weak;
+    if let Some(line) = report.line {
+        let said = if !line.judged {
+            "not judged: it deletes the cookie, has no value, or the name does not say that this is a session cookie".to_owned()
+        } else if line.weak == 0 {
+            "in order".to_owned()
+        } else {
+            plural(line.weak, "weak point", "weak points")
+        };
+        let _ = writeln!(out, "cookie line: {said}");
+    } else {
+        let _ = writeln!(out, "cookie line: not given");
+    }
+    let value = match report.value {
+        ValueStatus::Judged => "judged",
+        ValueStatus::IdOnly => "only an id, nothing to read in it",
+        ValueStatus::NotJudged => "not judged",
+    };
+    let _ = writeln!(out, "value: {value}");
     let counted = if report.judged {
         plural(weak, "weak point", "weak points")
     } else if weak == 0 {
-        "not judged: the format is not known for certain, so nothing here says that the value is fine".to_owned()
+        "not judged: a part was not judged, so nothing here says that the cookie is fine".to_owned()
     } else {
         format!(
-            "{} (the format is not known for certain)",
+            "{} (a part was not judged)",
             plural(weak, "weak point", "weak points")
         )
     };
@@ -308,7 +326,7 @@ pub fn json_line(report: &ItemReport) -> String {
         },
     );
     format!(
-        "{{\"schema\":{SCHEMA},\"source\":{},\"name\":{},\"scheme\":{},\"size\":{},\"url_decoded\":{},\"candidates\":{},\"cookie\":{cookie},\"known_secrets\":{known},\"findings\":{},\"weak\":{weak},\"notes\":{},\"not_known\":{},\"judged\":{},\"taken_off\":{}}}",
+        "{{\"schema\":{SCHEMA},\"source\":{},\"name\":{},\"scheme\":{},\"size\":{},\"url_decoded\":{},\"candidates\":{},\"cookie\":{cookie},\"known_secrets\":{known},\"findings\":{},\"weak\":{weak},\"notes\":{},\"not_known\":{},\"judged\":{},\"line\":{},\"value\":{},\"taken_off\":{}}}",
         quote(source_name(report.source)),
         report
             .name
@@ -325,6 +343,11 @@ pub fn json_line(report: &ItemReport) -> String {
         findings.len() - weak,
         list(&report.not_known, |entry| quote(entry)),
         report.judged,
+        report.line.map_or_else(
+            || "null".to_owned(),
+            |line| format!("{{\"judged\":{},\"weak\":{}}}", line.judged, line.weak)
+        ),
+        quote(report.value.word()),
         list(&report.taken_off, |entry| quote(entry)),
     )
 }
@@ -362,6 +385,8 @@ mod tests {
             not_known: vec!["not \u{85} known".to_owned()],
             taken_off: Vec::new(),
             judged: true,
+            value: ValueStatus::Judged,
+            line: None,
         };
         let shown = text(&[report], 0);
         assert!(

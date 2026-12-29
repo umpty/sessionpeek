@@ -16,7 +16,9 @@ def halves(data):
 
 cases = []
 
-def add(name, text, needles, flags=("", "--known-secrets")):
+ALL = ("", "--known-secrets", "--json", "--reveal", "--json --reveal --known-secrets")
+
+def add(name, text, needles, flags=ALL):
     cases.append((name, text, needles, flags))
 
 fill = "n" * 1500
@@ -61,12 +63,21 @@ add("word in front of a value", f"Authorization: {scheme} kF3x9Qm2LpA8vR7tYw1ZcB
 token = "MARKERHEXTOKENr5Tg6Yh7Uj8Ik9"
 second = "MARKERHEXSECONDw2Se3Dr4Ft5Gy6"
 inner = json.dumps({"user_id": 1, "csrf_token": token, "pad": fill[:400], "api_secret": second, "tail": fill}).encode()
-add("hex of json with hidden fields", inner.hex(), [("first decoded token", token[-14:].encode()), ("second decoded token", second[-14:].encode()), ("decoded middle", inner[len(inner) // 2 + 40:][:20]), ("hex text", inner.hex()[:60].encode())], flags=("",))
+add("hex of json with hidden fields", inner.hex(), [("first decoded token", token[-14:].encode()), ("second decoded token", second[-14:].encode()), ("decoded middle", inner[len(inner) // 2 + 40:][:20]), ("hex text", inner.hex()[:60].encode())])
 
 # 8 Rails signed value, tried against the list of known secrets
 sig = os.urandom(64)
 data = base64.b64encode(json.dumps({"user": "alice"}).encode()).decode()
-add("rails signed value", f"{data}--{sig.hex()}", [("second half of the decoded signature", halves(sig)), ("signature text", sig.hex().encode())], flags=("--known-secrets",))
+add("rails signed value", f"{data}--{sig.hex()}", [("second half of the decoded signature", halves(sig)), ("signature text", sig.hex().encode())])
+
+# 9 a name of 40 letters in front of an equals sign, searched in pieces of 8 so that a copy of a part is found too
+letters = "".join(chr(97 + b % 26) for b in os.urandom(40))
+add("name of 40 letters", f"{letters}=b", [(f"piece {at}", letters[at:at + 8].encode()) for at in (0, 8, 16, 24, 32)])
+mixed = "".join((chr(65 + b % 26) if b > 127 else chr(97 + b % 26)) for b in os.urandom(40))
+add("name of 40 letters in both cases", f"{mixed}=b", [(f"piece {at}", mixed[at:at + 8].encode()) for at in (0, 8, 16, 24, 32)])
+
+alnum = "".join("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"[b % 62] for b in os.urandom(40))
+add("name of 40 letters and digits", f"{alnum}=b", [(f"piece {at}", alnum[at:at + 8].encode()) for at in (0, 8, 16, 24, 32)])
 
 index = 0
 for name, text, needles, flags in cases:
