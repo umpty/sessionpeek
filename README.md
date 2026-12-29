@@ -37,6 +37,8 @@ itsdangerous signed value, signed, NOT encrypted: anybody who has it can read th
 Set-Cookie: HttpOnly present, Secure missing, SameSite=Lax, name without __Host-
   no Expires or Max-Age: the browser drops it when it closes, most browsers may restore it
   Path=/
+cookie line: 1 weak point
+value: judged
 1 weak point, 2 notes
   weak SP-COOKIE-SECURE: Secure is missing: the browser also sends this cookie over plain HTTP, where anybody on the network can read it
   note SP-READABLE-PERSONAL: personal data in a value that anybody holding it can read: email
@@ -49,9 +51,9 @@ Not known:
 
 What is inside the value is shown as kinds and lengths. `--reveal` shows the content, with personal data cut down and credentials hidden: `user_id 4711, email a***@example.com, role admin`.
 
-On a terminal, `sessionpeek` asks for the value and shows nothing of what is pasted. It reads until the terminal has been silent for a moment, so a whole response of several lines can be pasted, and it throws away what is left before it gives the terminal back. A paste that is too large, or that holds a control-D, is still read to its end and thrown away. Nothing of a paste reaches the shell when the terminal marks a paste (all current terminals do, and so does the shell, when it asks for it); on a terminal that does not, a paste of several lines whose lines come more than half a second apart is split between this program and the shell. From a file: `sessionpeek --file headers.txt`. The input can be a bare value, a `Set-Cookie`, `Cookie` or `Authorization` line, or a whole response: the lines that are none of those are not read, and the output says how many.
+On a terminal, `sessionpeek` asks for the value and shows nothing of what is pasted. It reads until the terminal has been silent for a moment, so a whole response of several lines can be pasted, and it throws away what is left before it gives the terminal back. A paste that is too large, or that holds a control-D, is still read to its end and thrown away. Nothing of a paste reaches the shell when the terminal marks a paste (most terminals do, and so does the shell, when it asks for it; a control-C or, on a terminal without marks, a control-D inside a paste still ends the reading at once); on a terminal that does not, a paste of several lines whose lines come more than half a second apart is split between this program and the shell. From a file: `sessionpeek --file headers.txt`. The input can be a bare value, a `Set-Cookie`, `Cookie` or `Authorization` line, or a whole response: the lines that are none of those are not read, and the output says how many.
 
-A value that is only an id says what it can say about the id, and says that it is not judged:
+A value that is only an id says what it can say about the id. The cookie line is judged apart from it, so a hardened cookie with an id is in order:
 
 ```
 $ echo 'Set-Cookie: __Host-sid=kF3x9Qm2LpA8vR7tYw1ZcB5n; Path=/; Secure; HttpOnly; SameSite=Lax' | sessionpeek
@@ -64,7 +66,9 @@ Unknown format (a guess), no known format matches: nothing about the content can
 Set-Cookie: HttpOnly present, Secure present, SameSite=Lax, name with __Host-
   no Expires or Max-Age: the browser drops it when it closes, most browsers may restore it
   Path=/
-not judged: the format is not known for certain, so nothing here says that the value is fine, 0 notes
+cookie line: in order
+value: only an id, nothing to read in it
+0 weak points, 0 notes
 Not known:
   what the value is for and whether the server trusts it
   whether the value is random: one value cannot show that
@@ -112,9 +116,23 @@ With `--reveal` the content is shown. Personal data is cut down: an email addres
 
 A **weak point** is certain from what is visible, and gives exit code 1: `alg` `none` or no algorithm, a signature that is empty, text that anybody can read and change, an `exp` so large that the token never ends (as when milliseconds are written; a missing `exp` is a note), a name twice in the token, a secret from the list, a serialized Java or Python object, an id of fewer than 64 bits or with a pattern, and in a Set-Cookie line a missing `Secure`, a missing `HttpOnly` (not on a cookie named like a CSRF token), `SameSite=None` without `Secure`, a `__Host-` name that the browser would refuse, a cookie above 4096 bytes. A **note** is advice, such as a missing `SameSite` or a name without a prefix, and never changes the exit code. Every finding has an identifier such as `SP-JWT-NONE` that stays the same, and [docs/findings.md](docs/findings.md) lists them all.
 
-A value of an unknown format in a cookie whose name does not say that it is a session is not called weak: the name is read by whole words, also in camel case, so `session`, `sid`, `token` and `PHPSESSID` are sessions and `sidebar`, `keyboard`, `user_lang`, `CookieConsent`, `theme` and `_ga` are not. What would be weak in a cookie like that becomes a note that starts with `if this is a session cookie`. A line that deletes a cookie, or that has no value, is not judged at all. A token that was recognised keeps all its weak points, whatever the name of its cookie is.
+A value of an unknown format in a cookie whose name does not say that it is a session is not called weak: the name is read by whole words, also in camel case, so `session`, `sid`, `token`, `PHPSESSID` and `CGISESSID` are sessions and `sidebar`, `keyboard`, `user_lang`, `CookieConsent`, `theme` and `_ga` are not. What would be weak in a cookie like that becomes a note that starts with `if this is a session cookie`. A line that deletes a cookie, or that has no value, is not judged at all. A token that was recognised keeps all its weak points, whatever the name of its cookie is.
 
-"0 weak points" is only said when the format was recognised for certain and every check for it was done. Every other value is `not judged` with exit code 4, whatever the name of its cookie is: a name can add a note or soften one, never make a value fine. What stands round a value is taken off and said: a word in front of it such as `Bearer`, quotes, a header line, a `curl` marker, URL encoding. A line such as `a=1; b=2` is read as a Cookie header, and one with attributes as a Set-Cookie line.
+The cookie line (flags, scope, lifetime) and the value are judged apart, and the answer says both: `cookie line: 2 weak points`, `in order`, `not given` or `not judged` (a line that deletes the cookie, has no value, or has a name that does not say that it is a session cookie), and `value: judged` (a format known for certain), `only an id, nothing to read in it` (an id of letters and digits that looks random, a signed id, or an id as a cookie that is called a session) or `not judged`. "0 weak points" never covers a part that was not judged. The exit code follows from both:
+
+| Cookie line | Value | Exit |
+|---|---|---|
+| weak points | any | 1 |
+| any | weak points | 1 |
+| in order | judged | 0 |
+| in order | only an id | 0 |
+| in order | not judged | 4 |
+| not given | judged | 0 |
+| not given | only an id | 4 |
+| not given | not judged | 4 |
+| not judged | any | 4 |
+
+A name never makes a value fine: it can add a note or soften one, never make a part judged. What stands round a value is taken off and said: a word in front of it such as `Bearer`, quotes, a header line, a `curl` marker, URL encoding. A line such as `a=1; b=2` is read as a Cookie header, and one with attributes as a Set-Cookie line.
 
 It never says that a value is safe. What cannot be seen from the value is listed under `Not known`: whether the server checks the signature at all, whether it enforces the time, whether sign out ends the session, how the secret was chosen. Without a Set-Cookie line the flags and the lifetime of the cookie are listed there too.
 
@@ -126,11 +144,11 @@ Tries 176 secrets that are left in tutorials and defaults (`secret`, `changeme`,
 
 | Code | Means |
 |---|---|
-| 0 | the format is known for certain and there is no weak point in what can be seen, or the cookie is not a session |
-| 1 | at least one weak point |
+| 0 | no weak point, and every part that was given is judged (see the table below) |
+| 1 | at least one weak point, in the cookie line or in the value |
 | 2 | wrong usage, or the value was given as an argument |
 | 3 | nothing could be read: empty, larger than 262,144 bytes, not text, more than 64 values, unreadable |
-| 4 | no weak point, but the format is not known for certain: not judged |
+| 4 | no weak point, but a part was not judged |
 | 101 | internal error: the place is printed, the input never |
 | 130 | cancelled with Ctrl-C at the question |
 

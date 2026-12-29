@@ -28,6 +28,31 @@ pub struct KnownSecrets {
     pub hit: Option<Hit>,
 }
 
+/// What can be said of the value itself, apart from the cookie line round it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ValueStatus {
+    Judged,
+    IdOnly,
+    NotJudged,
+}
+
+impl ValueStatus {
+    pub fn word(self) -> &'static str {
+        match self {
+            ValueStatus::Judged => "judged",
+            ValueStatus::IdOnly => "id_only",
+            ValueStatus::NotJudged => "not_judged",
+        }
+    }
+}
+
+/// What was said of the Set-Cookie line: its flags, scope and lifetime.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LineStatus {
+    pub judged: bool,
+    pub weak: usize,
+}
+
 pub struct ItemReport {
     pub source: Source,
     pub name: Option<String>,
@@ -40,6 +65,8 @@ pub struct ItemReport {
     pub not_known: Vec<String>,
     pub taken_off: Vec<String>,
     pub judged: bool,
+    pub value: ValueStatus,
+    pub line: Option<LineStatus>,
 }
 
 impl ItemReport {
@@ -166,7 +193,7 @@ fn weigh(
     candidates: &mut [Candidate],
     cookie: &mut Option<Judgement>,
     not_known: &mut Vec<String>,
-) -> bool {
+) -> (bool, bool, bool) {
     let deleted = item
         .attributes
         .as_ref()
@@ -210,7 +237,24 @@ fn weigh(
                 .to_owned(),
         );
     }
-    recognised && !empty
+    (recognised && !empty, empty, other && !empty)
+}
+
+/// A value that holds nothing to read: an id of a usual size made of letters and digits, or a signed id.
+fn only_an_id(item: &Item, candidates: &[Candidate]) -> bool {
+    let Some(top) = candidates.first() else {
+        return false;
+    };
+    if top.protection == Protection::IdOnly {
+        return true;
+    }
+    let Some(value) = item.value.as_text() else {
+        return false;
+    };
+    top.format == "unknown"
+        && value.len() <= 64
+        && value.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        && formats::opaque::analyze(value).looks_random_id()
 }
 
 const NAME_HINTS: &[(&str, &str)] = &[
@@ -266,7 +310,7 @@ pub fn analyze(item: &Item, context: Context, try_secrets: bool) -> ItemReport {
     {
         first.fact(hint);
     }
-    let judged = weigh(
+    let (recognised, empty, softened) = weigh(
         item,
         name_text,
         context,
@@ -274,6 +318,26 @@ pub fn analyze(item: &Item, context: Context, try_secrets: bool) -> ItemReport {
         &mut cookie,
         &mut not_known,
     );
+    let value = if recognised {
+        ValueStatus::Judged
+    } else if !empty && !softened && only_an_id(item, &candidates) {
+        ValueStatus::IdOnly
+    } else {
+        ValueStatus::NotJudged
+    };
+    let line = cookie.as_ref().map(|judgement| LineStatus {
+        judged: !empty && !softened,
+        weak: judgement
+            .findings
+            .iter()
+            .filter(|finding| finding.severity == Severity::Weak)
+            .count(),
+    });
+    let judged = match value {
+        ValueStatus::NotJudged => false,
+        ValueStatus::IdOnly => line.is_some_and(|line| line.judged),
+        ValueStatus::Judged => line.is_none_or(|line| line.judged),
+    };
     let shown_name = name_text
         .filter(|name| {
             item.source != Source::Bare || item.attributes.is_some() || cookie::is_common_name(name)
@@ -300,6 +364,8 @@ pub fn analyze(item: &Item, context: Context, try_secrets: bool) -> ItemReport {
         not_known,
         taken_off: item.taken_off.clone(),
         judged,
+        value,
+        line,
     }
 }
 
@@ -320,7 +386,7 @@ const SESSION_WORDS: &[&str] = &[
     "identity",
     "authorization",
 ];
-const SESSION_PIECES: &[&str] = &["session", "remember", "logged"];
+const SESSION_PIECES: &[&str] = &["session", "sessid", "remember", "logged"];
 const OTHER_WORDS: &[&str] = &[
     "consent",
     "lang",
@@ -344,12 +410,13 @@ const OTHER_WORDS: &[&str] = &[
 /// The words of a name: split at anything that is not a letter or a digit, and at the change from small to capital letters.
 fn name_words(name: &str) -> Vec<Zeroizing<String>> {
     let mut words = Vec::new();
-    let mut current = Zeroizing::new(String::new());
+    let fresh = || Zeroizing::new(String::with_capacity(name.len()));
+    let mut current = fresh();
     let mut previous: Option<char> = None;
     for character in name.chars() {
         if !character.is_ascii_alphanumeric() {
             if !current.is_empty() {
-                words.push(std::mem::take(&mut current));
+                words.push(std::mem::replace(&mut current, fresh()));
             }
             previous = None;
             continue;
@@ -358,7 +425,7 @@ fn name_words(name: &str) -> Vec<Zeroizing<String>> {
             && previous.is_some_and(|before| before.is_ascii_lowercase() || before.is_ascii_digit())
             && !current.is_empty()
         {
-            words.push(std::mem::take(&mut current));
+            words.push(std::mem::replace(&mut current, fresh()));
         }
         current.push(character.to_ascii_lowercase());
         previous = Some(character);

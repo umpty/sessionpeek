@@ -4,3 +4,6 @@
 dist/
 target/
 *.profraw
+*.profdata
+lcov.info
+coverage/

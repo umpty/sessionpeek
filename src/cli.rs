@@ -34,9 +34,10 @@ Examples:
   pbpaste | sessionpeek --known-secrets
 
 Exit codes:
-  0    the format is known for certain and no weak point was found, or the value is not a session
-  1    at least one weak point
-  4    no weak point found, but the format is not known for certain: not judged
+  0    no weak point, and every part that was given is judged: the value (a format known for certain, or only an id
+       with a cookie line) and the cookie line, if there is one
+  1    at least one weak point, in the cookie line or in the value
+  4    no weak point found, but a part was not judged: the value, or the cookie line that was not given
   2    wrong usage, or the value was given as an argument
   3    nothing could be read: empty, too large, not text, unreadable
   101  internal error
@@ -55,12 +56,14 @@ Exit codes:
                 value; personal data cut down, credentials hidden), personal,
                 facts, issued and expires (Unix seconds or null), findings
   cookie        status and facts of the Set-Cookie line, or null
+  line          the cookie line judged apart: judged (false when it deletes the cookie) and weak (its weak points), or null
+  value         the value judged apart: judged, id_only (an id with nothing to read in it) or not_judged
   known_secrets tried, found and, when found, shown (masked) and length, or null
   findings      id, severity (weak or note) and text, for what is certain or
                 likely: a weak point changes the exit code, a note does not
   weak, notes   the counts of findings
   not_known     what the value cannot show
-  judged        false when the format is not known for certain, so that no weak point does not mean fine";
+  judged        false when a part was not judged, so that no weak point does not mean fine";
 
 /// Tells what a session cookie or token is, what others can read in it and what is weak, without sending it anywhere
 #[derive(Debug, Parser)]

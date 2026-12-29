@@ -5,5 +5,6 @@ mod prompt;
 mod random;
 mod repair;
 mod repair2;
+mod repair3;
 mod safety;
 mod usage;
