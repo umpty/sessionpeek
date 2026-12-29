@@ -53,7 +53,9 @@ pub fn detect(subject: &Subject) -> Vec<Candidate> {
         found.extend(tornado::detect(subject));
         found.extend(serialized::detect(subject));
         found.extend(generic::detect(subject));
-        found.extend(readable::detect(subject));
+        if !found.iter().any(|candidate| candidate.format == "express") {
+            found.extend(readable::detect(subject));
+        }
     }
     let certain = found
         .iter()

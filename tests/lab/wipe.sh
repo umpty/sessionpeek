@@ -72,12 +72,13 @@ add("rails signed value", f"{data}--{sig.hex()}", [("second half of the decoded 
 
 # 9 a name of 40 letters in front of an equals sign, searched in pieces of 8 so that a copy of a part is found too
 letters = "".join(chr(97 + b % 26) for b in os.urandom(40))
-add("name of 40 letters", f"{letters}=b", [(f"piece {at}", letters[at:at + 8].encode()) for at in (0, 8, 16, 24, 32)])
+tail = "".join(chr(97 + b % 26) for b in os.urandom(43))
+add("name of 40 letters", f"{letters}={tail}", [(f"piece {at}", letters[at:at + 8].encode()) for at in (0, 8, 16, 24, 32)])
 mixed = "".join((chr(65 + b % 26) if b > 127 else chr(97 + b % 26)) for b in os.urandom(40))
-add("name of 40 letters in both cases", f"{mixed}=b", [(f"piece {at}", mixed[at:at + 8].encode()) for at in (0, 8, 16, 24, 32)])
+add("name of 40 letters in both cases", f"{mixed}={tail}", [(f"piece {at}", mixed[at:at + 8].encode()) for at in (0, 8, 16, 24, 32)])
 
 alnum = "".join("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"[b % 62] for b in os.urandom(40))
-add("name of 40 letters and digits", f"{alnum}=b", [(f"piece {at}", alnum[at:at + 8].encode()) for at in (0, 8, 16, 24, 32)])
+add("name of 40 letters and digits", f"{alnum}={tail}", [(f"piece {at}", alnum[at:at + 8].encode()) for at in (0, 8, 16, 24, 32)])
 
 index = 0
 for name, text, needles, flags in cases:

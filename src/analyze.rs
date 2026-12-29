@@ -240,7 +240,8 @@ fn weigh(
     (recognised && !empty, empty, other && !empty)
 }
 
-/// A value that holds nothing to read: an id of a usual size made of letters and digits, or a signed id.
+/// A value that looks like only an id: the exact form of the session id of a known framework, or a signed id of
+/// express-session, and nothing readable comes out of it when it is read in the usual ways.
 fn only_an_id(item: &Item, candidates: &[Candidate]) -> bool {
     let Some(top) = candidates.first() else {
         return false;
@@ -252,9 +253,8 @@ fn only_an_id(item: &Item, candidates: &[Candidate]) -> bool {
         return false;
     };
     top.format == "unknown"
-        && value.len() <= 64
-        && value.bytes().all(|byte| byte.is_ascii_alphanumeric())
-        && formats::opaque::analyze(value).looks_random_id()
+        && formats::opaque::is_framework_id(value)
+        && !formats::opaque::holds_something_readable(value)
 }
 
 const NAME_HINTS: &[(&str, &str)] = &[
@@ -336,7 +336,7 @@ pub fn analyze(item: &Item, context: Context, try_secrets: bool) -> ItemReport {
     let judged = match value {
         ValueStatus::NotJudged => false,
         ValueStatus::IdOnly => line.is_some_and(|line| line.judged),
-        ValueStatus::Judged => line.is_none_or(|line| line.judged),
+        ValueStatus::Judged => true,
     };
     let shown_name = name_text
         .filter(|name| {
