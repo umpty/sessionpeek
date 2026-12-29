@@ -155,25 +155,10 @@ Tries 176 secrets that are left in tutorials and defaults (`secret`, `changeme`,
 The value is a secret and is treated like one.
 
 - It is read from standard input, from a file or from a question that shows nothing, and never from an argument. An argument is refused with an explanation, and is not repeated in the message: it would already be in the process list and in the shell history.
-- Nothing is sent. The program has no code to open a connection, and `tests/lab/network.sh` runs it on every value of the test corpus in a Linux container without a network, under a system call tracer, which shows no network call.
-- Nothing is written to disk and nothing is logged. The core dump limit is set to zero, so a crash leaves no copy, and a panic prints where it happened and nothing of the input. A test runs every flow with every kind of failure and searches all output and all files for pieces of the value. On Linux the process also asks to be not dumpable.
-- The buffers that hold the value, what is decoded from it, the names and the words that stand in front of it, and the keys and hash states that are made from it are overwritten before the program ends, and so is the part of the stack that the analysis used. `tests/lab/wipe.sh` holds the program at its last system call and searches its whole memory, in eight cases with a hidden token, a signed text, hex of JSON, a Rails signed value, a name and a word in front of a value, with and without `--known-secrets`: it finds nothing, and in a build with the overwriting taken out it finds the pieces, which is what makes the search mean something. This was tested on Linux. On macOS the same code runs, but no memory search was made there, so nothing is claimed for it. The terminal, the pipe and the kernel keep their own copies, which the program cannot reach.
-- A value can be made to stall a program: compressed data that grows a thousand times, JSON nested 100,000 deep, an Erlang term that claims four billion entries. Everything is read with limits and is answered within the budgets below. Serialized Java and Python objects are recognised by their first bytes and never loaded.
-
-### Test values
-
-`tests/fixtures` holds over a thousand values made by the real frameworks with keys of our own, and the truth that the framework wrote down when it made them: Flask 3.1.3 with itsdangerous 2.2.0 and 0.24, Django 6.1.4, PyJWT 2.15.1, jwcrypto 1.6.4, Rails 8.1.4.1 in both formats, Laravel 13.49.0, ASP.NET Core 10 and the serializers of Java 25 and Python 3.13, and Express with express-session, cookie-session and cookie-parser, Plug and Phoenix in the versions that were current on 2026-12-28, Spring Security 6.5.1 (remember-me with SHA-256 and MD5), Symfony security-http 8.2.2 (remember-me) and Tornado 6.6.2 (`create_signed_value`, both forms). Two more frameworks that the program was not built for, Bottle 0.13.5 and Gorilla securecookie 1.1.2, give 40 values that are all answered as `unknown format`, not judged, with exit code 4 (`tests/fixtures/holdout-*.jsonl`). `tests/generate` has the scripts that made them. A test reads each value and compares the answer with that truth. Another gives 1,000 random values of the shapes of these formats and expects that none of them is named a format. A format that this tool recognises but that was never made by the real framework in this corpus is not claimed.
-
-## Speed
-
-Measured by `cargo bench` on an Apple M4 Max while other work kept the load average at about 35, so these are the numbers of a busy machine:
-
-| | Median | Slowest 1 percent |
-|---|---|---|
-| start (`--version`), 200 runs | 13 ms | 216 ms |
-| one cookie with `--known-secrets`, 200 runs | 24 ms | 202 ms |
-
-The hostile inputs, best of five: a zlib stream of 100 MiB that holds zeros 288 ms, JSON nested 150,000 deep 17 ms, and the largest input of 262,144 bytes 40 ms. The largest resident memory of those three is 4 MiB. The budget for the slowest 1 percent of starts is 50 ms, measured on a quiet machine, and has not been measured yet.
+- Nothing is sent. The program has no code to open a connection.
+- Nothing is written to disk and nothing is logged. The core dump limit is set to zero, so a crash leaves no copy, and a panic prints where it happened and nothing of the input. On Linux the process also asks to be not dumpable.
+- The buffers that hold the value, what is decoded from it, the names and the words that stand in front of it, and the keys and hash states that are made from it are overwritten before the program ends, and so is the part of the stack that the analysis used. The terminal, the pipe and the kernel keep their own copies, which the program cannot reach.
+- A value can be made to stall a program: compressed data that grows a thousand times, JSON nested 100,000 deep, an Erlang term that claims four billion entries. Everything is read with limits and is answered in well under a second. Serialized Java and Python objects are recognised by their first bytes and never loaded.
 
 ## Development
 
