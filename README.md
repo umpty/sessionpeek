@@ -56,18 +56,18 @@ On a terminal, `sessionpeek` asks for the value and shows nothing of what is pas
 A value that is only an id says what it can say about the id. The cookie line is judged apart from it, so a hardened cookie with an id is in order:
 
 ```
-$ echo 'Set-Cookie: __Host-sid=kF3x9Qm2LpA8vR7tYw1ZcB5n; Path=/; Secure; HttpOnly; SameSite=Lax' | sessionpeek
+$ echo 'Set-Cookie: __Host-sid=626hvga5mhvmgl95gbxk7f50t1be80i9; Path=/; Secure; HttpOnly; SameSite=Lax' | sessionpeek
 cookie __Host-sid (Set-Cookie)
-Unknown format (a guess), no known format matches: nothing about the content can be said
-  the value has 24 characters of letters and digits (at most 142 bits, if every character were random)
-  as base64 it is 18 bytes of binary data
+Unknown format (a guess), no known format matches: nothing readable was recognised in it
+  the value has 32 characters of lowercase letters and digits (at most 165 bits, if every character were random)
+  as base64 it is 24 bytes of binary data
   a single value cannot show whether it is random: only that it is too small, or has a pattern
   read as a Set-Cookie line
 Set-Cookie: HttpOnly present, Secure present, SameSite=Lax, name with __Host-
   no Expires or Max-Age: the browser drops it when it closes, most browsers may restore it
   Path=/
 cookie line: in order
-value: only an id, nothing to read in it
+value: looks like only an id: nothing readable was recognised in it
 0 weak points, 0 notes
 Not known:
   what the value is for and whether the server trusts it
@@ -118,12 +118,12 @@ A **weak point** is certain from what is visible, and gives exit code 1: `alg` `
 
 A value of an unknown format in a cookie whose name does not say that it is a session is not called weak: the name is read by whole words, also in camel case, so `session`, `sid`, `token`, `PHPSESSID` and `CGISESSID` are sessions and `sidebar`, `keyboard`, `user_lang`, `CookieConsent`, `theme` and `_ga` are not. What would be weak in a cookie like that becomes a note that starts with `if this is a session cookie`. A line that deletes a cookie, or that has no value, is not judged at all. A token that was recognised keeps all its weak points, whatever the name of its cookie is.
 
-The cookie line (flags, scope, lifetime) and the value are judged apart, and the answer says both: `cookie line: 2 weak points`, `in order`, `not given` or `not judged` (a line that deletes the cookie, has no value, or has a name that does not say that it is a session cookie), and `value: judged` (a format known for certain), `only an id, nothing to read in it` (an id of letters and digits that looks random, a signed id, or an id as a cookie that is called a session) or `not judged`. "0 weak points" never covers a part that was not judged. The exit code follows from both:
+The cookie line (flags, scope, lifetime) and the value are judged apart, and the answer says both: `cookie line: 2 weak points`, `in order`, `not given` or `not judged` (a line that deletes the cookie, has no value, or has a name that does not say that it is a session cookie), and `value: judged` (a format known for certain), `looks like only an id: nothing readable was recognised in it` (the exact form of the session id of a known framework: PHP with 26 characters of `0-9a-v` or 32 hex, Django with 32 characters of `a-z0-9`, Tomcat with 32 capital hex and the name of the node after a dot, express-session with 32 characters of base64url under a signature; in a cookie that is called a session; and nothing readable comes out of it as base64, hex or base32, as text, as a run of letters, or unpacked with zlib or gzip. One value cannot prove more) or `not judged`. "0 weak points" never covers a part that was not judged. The exit code follows from both:
 
 | Cookie line | Value | Exit |
 |---|---|---|
 | weak points | any | 1 |
-| any | weak points | 1 |
+| any line but one that deletes the cookie | weak points | 1 |
 | in order | judged | 0 |
 | in order | only an id | 0 |
 | in order | not judged | 4 |

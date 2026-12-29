@@ -37,11 +37,11 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
             candidate.fact("the value after j: is not JSON");
         }
     } else {
-        if named {
-            candidate.title = "Express session id (express-session)".into();
-        }
         let analysis = opaque::analyze(inner);
-        if named || analysis.looks_random_id() {
+        if opaque::is_express_id(inner) && !opaque::holds_something_readable(inner) {
+            if named {
+                candidate.title = "Express session id (express-session)".into();
+            }
             candidate.protection = Protection::IdOnly;
             candidate.summary = "signed id: the session data is kept on the server, and the id itself holds nothing of it".into();
             candidate.fact(format!("the id has {}", analysis.describe()));

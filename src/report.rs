@@ -204,7 +204,7 @@ fn findings_text(out: &mut String, report: &ItemReport) {
     }
     let value = match report.value {
         ValueStatus::Judged => "judged",
-        ValueStatus::IdOnly => "only an id, nothing to read in it",
+        ValueStatus::IdOnly => "looks like only an id: nothing readable was recognised in it",
         ValueStatus::NotJudged => "not judged",
     };
     let _ = writeln!(out, "value: {value}");

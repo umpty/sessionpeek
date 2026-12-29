@@ -6,7 +6,7 @@ use serde_json::Value;
 use crate::common::{BINARY, command, run, run_in};
 
 const FLASK: &str = "eyJ1c2VyX2lkIjo0NzExLCJlbWFpbCI6ImFsaWNlQGV4YW1wbGUuY29tIiwicm9sZSI6ImFkbWluIn0.azKJOA.i5fbZSLRHYOkA4nGM99tg7ps5Lk";
-const HARD_COOKIE: &str = "Set-Cookie: __Host-sid=kF3x9Qm2LpA8vR7tYw1ZcB5n; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=3600";
+const HARD_COOKIE: &str = "Set-Cookie: __Host-sid=626hvga5mhvmgl95gbxk7f50t1be80i9; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=3600";
 const JWT_HEADER: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9";
 const JWT_CLAIMS: &str = "eyJzdWIiOiJ1c2VyNDIiLCJpc3MiOiJodHRwczovL2lzc3Vlci5leGFtcGxlIiwiYXVkIjoiYXBpIiwiaWF0IjoxNzk4NDc0ODI3LCJleHAiOjE3OTg0Nzg0Mjd9";
 const JWT_SIGNATURE: &str = "kF3x9Qm2LpA8vR7tYw1ZcB5nHd0JeUsGq8Xp";
@@ -82,7 +82,7 @@ fn a_hardened_cookie_with_a_long_id_is_in_order_and_only_an_id() {
         result.stdout
     );
     assert!(
-        result.stdout.contains("value: only an id"),
+        result.stdout.contains("value: looks like only an id"),
         "{}",
         result.stdout
     );

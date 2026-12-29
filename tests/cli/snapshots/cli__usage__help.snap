@@ -39,7 +39,7 @@ Examples:
 
 Exit codes:
   0    no weak point, and every part that was given is judged: the value (a
-  format known for certain, or only an id
+  format known for certain, or only an id,
        with a cookie line) and the cookie line, if there is one
   1    at least one weak point, in the cookie line or in the value
   4    no weak point found, but a part was not judged: the value, or the cookie
@@ -65,8 +65,8 @@ Exit codes:
   cookie        status and facts of the Set-Cookie line, or null
   line          the cookie line judged apart: judged (false when it deletes the
   cookie) and weak (its weak points), or null
-  value         the value judged apart: judged, id_only (an id with nothing to
-  read in it) or not_judged
+  value         the value judged apart: judged, id_only (looks like the id of a
+  known framework, nothing readable in it) or not_judged
   known_secrets tried, found and, when found, shown (masked) and length, or null
   findings      id, severity (weak or note) and text, for what is certain or
                 likely: a weak point changes the exit code, a note does not

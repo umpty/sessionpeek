@@ -1,5 +1,7 @@
 //! A value of which nothing is known but its shape: how much room it has for randomness, and what looks like a pattern.
 
+use zeroize::Zeroizing;
+
 use crate::b64::{self, Alphabet};
 use crate::model::{Candidate, Confidence, Finding, Protection};
 
@@ -205,6 +207,111 @@ pub fn findings(analysis: &Analysis, value: &str) -> Vec<Finding> {
     found
 }
 
+/// Whether a value has the exact alphabet, length and form of the session id of a known framework: PHP (26 characters
+/// of 0-9 a-v, or 32 hex), Django (32 of a-z 0-9), Tomcat (32 upper case hex, and the name of the node after a dot).
+pub fn is_framework_id(value: &str) -> bool {
+    let id = value
+        .split_once('.')
+        .filter(|(id, node)| {
+            id.len() == 32
+                && id
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'A'..=b'F'))
+                && !node.is_empty()
+                && node
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+        })
+        .map_or(value, |(id, _)| id);
+    let all = |test: fn(u8) -> bool| id.bytes().all(test);
+    match id.len() {
+        26 => all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'v')),
+        32 => {
+            all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'z'))
+                || all(|byte| matches!(byte, b'0'..=b'9' | b'A'..=b'F'))
+        }
+        _ => false,
+    }
+}
+
+/// The id of express-session: 24 random bytes as 32 characters of base64url.
+pub fn is_express_id(value: &str) -> bool {
+    value.len() == 32
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+}
+
+fn base32(text: &str, alphabet: &[u8; 32]) -> Option<Zeroizing<Vec<u8>>> {
+    let letters = text.bytes().filter(u8::is_ascii_alphabetic);
+    if letters.clone().any(|byte| byte.is_ascii_uppercase())
+        && letters.clone().any(|byte| byte.is_ascii_lowercase())
+    {
+        return None;
+    }
+    let mut out = Zeroizing::new(Vec::new());
+    let (mut buffer, mut bits) = (0u32, 0u32);
+    for byte in text.trim_end_matches('=').bytes() {
+        let value = alphabet
+            .iter()
+            .position(|known| known.eq_ignore_ascii_case(&byte))?;
+        buffer = buffer << 5 | u32::try_from(value).ok()?;
+        bits += 5;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(u8::try_from(buffer >> bits & 0xff).ok()?);
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+fn readable_bytes(bytes: &[u8]) -> bool {
+    if bytes.len() < 4 {
+        return false;
+    }
+    if let Ok(text) = std::str::from_utf8(bytes)
+        && text
+            .chars()
+            .all(|character| !character.is_control() || matches!(character, '\n' | '\r' | '\t'))
+    {
+        return true;
+    }
+    if bytes.starts_with(&[0x1f, 0x8b, 8])
+        || matches!(super::inflate(bytes), super::Inflated::Bytes(_))
+    {
+        return true;
+    }
+    let printable = bytes
+        .iter()
+        .filter(|byte| (0x20..0x7f).contains(*byte))
+        .count();
+    let mut run = 0;
+    let mut longest = 0;
+    for byte in bytes {
+        run = if byte.is_ascii_alphabetic() {
+            run + 1
+        } else {
+            0
+        };
+        longest = longest.max(run);
+    }
+    longest >= 8 || (longest >= 5 && printable * 10 >= bytes.len() * 7)
+}
+
+/// Whether anything readable comes out of a value when it is read as base64, hex or base32, or unpacked: text, a run of
+/// letters, compressed data. A random id of 16 to 24 bytes seldom gives any of these.
+pub fn holds_something_readable(value: &str) -> bool {
+    let mut readings: Vec<Zeroizing<Vec<u8>>> = Vec::new();
+    if value.len().is_multiple_of(2) && value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        readings.extend(b64::hex_decode(value));
+    } else {
+        readings.extend(b64::decode(value, Alphabet::Either));
+        readings.extend(base32(value, b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"));
+        readings.extend(base32(value, b"0123456789ABCDEFGHIJKLMNOPQRSTUV"));
+    }
+    readings.iter().any(|bytes| readable_bytes(bytes))
+}
+
 /// What the value turns into when it is base64: its size and its kind, and nothing of its content.
 fn decoded_hint(value: &str) -> Option<String> {
     if value.len() < 12 {
@@ -234,7 +341,7 @@ pub fn candidate(value: &str) -> Candidate {
         Confidence::Guess,
         Protection::Unknown,
     )
-    .summary("no known format matches: nothing about the content can be said");
+    .summary("no known format matches: nothing readable was recognised in it");
     candidate.fact(format!("the value has {}", analysis.describe()));
     if let Some(hint) = decoded_hint(value) {
         candidate.fact(hint);

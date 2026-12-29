@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use crate::common::{b64url, jwt, run};
 
-const ID: &str = "kF3x9Qm2LpA8vR7tYw1ZcB5nHd0JeUsGq8XpR3";
+const ID: &str = "626hvga5mhvmgl95gbxk7f50t1be80i9";
 const HARD: &str = "Path=/; Secure; HttpOnly; SameSite=Lax";
 const CLAIMS: &str = r#"{"sub":"u","exp":4102444800,"iss":"a","aud":"b","typ":"x"}"#;
 
@@ -66,8 +66,7 @@ fn the_line_is_judged_also_when_the_value_is_only_an_id() {
             weak.stdout
         );
         assert!(
-            weak.stdout
-                .contains("value: only an id, nothing to read in it"),
+            weak.stdout.contains("value: looks like only an id"),
             "{}",
             weak.stdout
         );
@@ -96,7 +95,7 @@ fn every_combination_of_line_and_value_has_its_exit_code() {
             format!("Set-Cookie: PHPSESSID={ID}; Path=/"),
             1,
             "cookie line: 2 weak points",
-            "value: only an id",
+            "value: looks like only an id",
         ),
         (
             format!("Set-Cookie: PHPSESSID=x={readable}; Path=/"),
@@ -114,7 +113,7 @@ fn every_combination_of_line_and_value_has_its_exit_code() {
             format!("Set-Cookie: PHPSESSID={ID}; {HARD}"),
             0,
             "cookie line: in order",
-            "value: only an id",
+            "value: looks like only an id",
         ),
         (
             format!("Set-Cookie: PHPSESSID={readable}; {HARD}"),
@@ -127,7 +126,7 @@ fn every_combination_of_line_and_value_has_its_exit_code() {
             ID.to_owned(),
             4,
             "cookie line: not given",
-            "value: only an id",
+            "value: looks like only an id",
         ),
         (
             readable.to_owned(),
