@@ -4,8 +4,6 @@
 
 Tells a developer what a session cookie or token of their own application is, what others can read in it and what is weak, without sending it anywhere.
 
-Not released yet.
-
 ## Install and update
 
 Linux and macOS:
