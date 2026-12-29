@@ -10,10 +10,15 @@ trap 'docker rm -f "$name" > /dev/null 2>&1 || true' EXIT
 docker rm -f "$name" > /dev/null 2>&1 || true
 docker run -d --name "$name" --cpus 3 --memory 2g --pids-limit 1024 "$image" sleep 7200 > /dev/null
 docker exec "$name" mkdir -p /w
-for path in Cargo.toml Cargo.lock rust-toolchain.toml clippy.toml deny.toml src benches tests; do
+for path in Cargo.toml Cargo.lock rust-toolchain.toml clippy.toml deny.toml README.md CONTRIBUTING.md docs src benches tests; do
   docker cp "$here/$path" "$name:/w/$path"
 done
 docker exec -w /w -e CARGO_BUILD_JOBS=3 -e CARGO_PROFILE_DEV_OPT_LEVEL=2 "$name" cargo test --no-run --quiet
+# Without this a test that fails on its own makes every change look caught.
+if ! docker exec -w /w -e CARGO_BUILD_JOBS=3 -e CARGO_PROFILE_DEV_OPT_LEVEL=2 "$name" timeout -k 5 900 cargo test --quiet > "${TMPDIR:-/tmp}/umpty-sessionpeek-mutation-base.log" 2>&1; then
+  echo "the tests fail before anything is taken out, so the round proves nothing" >&2
+  exit 1
+fi
 
 survived=0
 log=${TMPDIR:-/tmp}/umpty-sessionpeek-mutation.log
@@ -80,13 +85,30 @@ try src/input.rs 'let _ = termios::tcflush(self.fd, termios::QueueSelector::IFlu
 try src/input.rs 'const SILENCE_TENTHS: u8 = 5;' 'const SILENCE_TENTHS: u8 = 0;'
 try src/input.rs '        && SCHEMES\n            .iter()\n            .any(|known| known.eq_ignore_ascii_case(scheme))' '        && false'
 try src/analyze.rs 'if other && !empty {' 'if false {'
-try src/analyze.rs '    empty
-        || other
-        ||' '    true
-        ||'
+try src/analyze.rs '    recognised && !empty
+}' '    (recognised || name.is_some()) && !empty
+}'
 try src/content.rs '|| looks_like_token(value) || looks_like_secret(value);' '|| looks_like_token(value);'
-try src/content.rs 'if length > 40 || looks_like_token(key) || key.contains' 'if length > 4000 || key.contains'
+try src/content.rs 'if length > 40 || mixed || looks_like_token(key) || key.contains' 'if length > 4000 || mixed || key.contains'
+try src/content.rs 'let mixed = length >= 8' 'let mixed = false && length >= 8'
 try src/formats/mod.rs 'candidate.confidence = candidate.confidence.min(Confidence::Likely);' ''
-try src/input.rs 'b"\x1b[201~" => break '"'"'read Ok(()),' 'b"\x1b[201~" => {}'
+try src/input.rs 'b"\x1b[201~" => break '"'"'read ending.take().unwrap_or(Ok(())),' 'b"\x1b[201~" => {}'
 try src/input.rs 'if !timed && !pasting && !value.is_empty() {' 'if !timed && !value.is_empty() {'
+try src/analyze.rs 'const SESSION_PIECES: &[&str] = &["session", "remember", "logged"];' 'const SESSION_PIECES: &[&str] = &["session", "logged"];'
+try src/analyze.rs '|| (word.contains("auth") && !word.starts_with("author"))' ''
+try src/analyze.rs 'let other = name.is_some_and(|name| !session_like(name)) && !recognised;' 'let other = name.is_some_and(|name| !session_like(name));'
+try src/content.rs '|| (digits >= LONG_NUMBER && !timelike)' '|| false'
+try src/cli.rs 'rustix::process::DumpableBehavior::NotDumpable' 'rustix::process::DumpableBehavior::Dumpable'
+try src/input.rs '4 if pasting => {' '4 if false => {'
+try src/input.rs 'ending = Some(Err(InputError::TooLarge));' 'break '"'"'read Err(InputError::TooLarge);'
+try src/input.rs 'const MARKED_SILENCE_TENTHS: u8 = 30;' 'const MARKED_SILENCE_TENTHS: u8 = 3;'
+try src/content.rs 'if reveal {\n        text::name(text)' 'if true {\n        text::name(text)'
+try src/formats/readable.rs 'content::safe_key(name)\n                },' 'crate::text::name(name)\n                },'
+try src/formats/readable.rs '(SIGNATURE_LENGTHS.contains(&content.len())' '(false'
+try src/formats/readable.rs 'let signed = looks_signed(text);' 'let signed = false;'
+try src/formats/remember.rs 'algorithm.is_none_or(|name| name == "MD5")' 'false'
+try src/formats/mod.rs 'field.name = format!("field {}", number + 1);' 'let _ = number;'
+try src/formats/aspnet.rs 'crate::content::label(&guid(&bytes[4..20]), subject.context.reveal)' 'guid(&bytes[4..20])'
+try src/formats/tornado.rs 'value.as_bytes()[..end].to_vec()' 'value.as_bytes()[..end - 1].to_vec()'
+try src/formats/generic.rs 'if signed {\n        candidate.fact("a field of it is named like a signature' 'if false {\n        candidate.fact("a field of it is named like a signature'
 exit $survived

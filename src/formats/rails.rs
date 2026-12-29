@@ -2,9 +2,9 @@
 
 use super::{Parsed, Subject, attach, parse_json, too_deep_fact};
 use crate::b64::{self, Alphabet};
+use crate::content;
 use crate::json::Json;
 use crate::model::{Candidate, Confidence, Finding, Protection};
-use crate::text;
 use crate::time;
 
 pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
@@ -127,7 +127,7 @@ fn envelope_content(candidate: &mut Candidate, envelope: &Json, context: crate::
     if let Some(purpose) = envelope.get("pur").and_then(Json::text) {
         candidate.fact(format!(
             "made for {}: Rails refuses it under any other name",
-            text::name(purpose)
+            content::label(purpose, context.reveal)
         ));
     }
     match envelope.get("exp").and_then(Json::text) {

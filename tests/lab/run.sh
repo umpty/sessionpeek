@@ -24,7 +24,7 @@ docker exec "$name" cp /w/target/release/sessionpeek /lab/sessionpeek
 docker exec "$name" bash -c 'cp -r /w /wc && cd /wc && cat > src/nowipe.rs <<RS
 use std::ops::{Deref, DerefMut};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Zeroizing<T>(T);
 
 impl<T> Zeroizing<T> {

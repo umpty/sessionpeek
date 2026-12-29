@@ -30,6 +30,43 @@ fn pairs(text: &str) -> Vec<(&str, &str)> {
         .collect()
 }
 
+const SIGNATURE_NAMES: &[&str] = &[
+    "sig",
+    "signature",
+    "mac",
+    "hmac",
+    "hash",
+    "digest",
+    "checksum",
+    "sign",
+    "signed",
+    "hsh",
+];
+const SIGNATURE_LENGTHS: &[usize] = &[32, 40, 48, 56, 64, 96, 128];
+const SIGNATURE_BASE64_LENGTHS: &[usize] = &[22, 24, 27, 28, 32, 43, 44, 64, 86, 88];
+
+/// Whether a part of a text has the length of a hash or the name of a signature: such a text may be signed.
+pub(super) fn looks_signed(text: &str) -> bool {
+    text.split([':', ';', '&', ',', '|', ' ', '\n'])
+        .any(|part| {
+            let (name, content) = part.split_once('=').unwrap_or(("", part));
+            let content = content.trim();
+            SIGNATURE_NAMES
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(name.trim()))
+                || (SIGNATURE_LENGTHS.contains(&content.len())
+                    && content.bytes().all(|byte| byte.is_ascii_hexdigit()))
+                || (SIGNATURE_BASE64_LENGTHS.contains(&content.trim_end_matches(['=', '~']).len())
+                    && content.len() >= 22
+                    && content.bytes().any(|byte| byte.is_ascii_digit())
+                    && content.bytes().any(|byte| byte.is_ascii_uppercase())
+                    && content.bytes().any(|byte| byte.is_ascii_lowercase())
+                    && content
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"+/-_=~".contains(&byte)))
+        })
+}
+
 pub(super) fn detect(subject: &Subject) -> Vec<Candidate> {
     let value = subject.value;
     let hex_bytes = (value.len() >= 16
@@ -41,8 +78,8 @@ pub(super) fn detect(subject: &Subject) -> Vec<Candidate> {
         .then(|| b64::decode(value, Alphabet::Either))
         .flatten();
     let decoded = hex_bytes
-        .as_deref()
-        .and_then(printable)
+        .as_ref()
+        .and_then(|bytes| printable(bytes.as_slice()))
         .map(|text| (text, "hex"))
         .or_else(|| {
             base64_bytes
@@ -79,14 +116,23 @@ pub(super) fn detect(subject: &Subject) -> Vec<Candidate> {
         Confidence::Likely,
         Protection::Plain,
     )
-    .summary("readable by anybody, and nothing in it signs it: anybody can change what it says");
+    .summary("readable by anybody, and no signature recognised in it");
+    let signed = looks_signed(text);
+    if signed {
+        "readable by anybody; a part of it looks like a signature, so it may be signed"
+            .clone_into(&mut candidate.summary);
+    }
     let mut rendered = Rendered::default();
     let list = pairs(text);
     if list.len() >= 2 {
-        for (name, content) in list.iter().take(12) {
+        for (number, (name, content)) in list.iter().take(12).enumerate() {
             let shown = content::string(&mut rendered, name, content, reveal);
             candidate.fields.push(Field {
-                name: crate::text::name(name),
+                name: if how == "plain" && !reveal {
+                    format!("field {}", number + 1)
+                } else {
+                    content::safe_key(name)
+                },
                 shown,
             });
         }
@@ -95,10 +141,14 @@ pub(super) fn detect(subject: &Subject) -> Vec<Candidate> {
     } else {
         candidate.fact(format!("{} characters of text", text.len()));
     }
-    candidate.find(Finding::weak(
-        "SP-UNSIGNED-READABLE",
-        "the value is plain text and nothing in it signs it: whoever has it can read it and change what it says. If another cookie or header signs it, this does not apply",
-    ));
+    if signed {
+        candidate.fact("the signature, if it is one, cannot be checked here");
+    } else {
+        candidate.find(Finding::weak(
+            "SP-UNSIGNED-READABLE",
+            "the value is plain text and no signature was recognised in it: if nothing outside it signs it, whoever has it can read it and change what it says",
+        ));
+    }
     vec![candidate]
 }
 

@@ -57,6 +57,17 @@ add("name in front of an equals sign", f"{name}=hello-world-value", [("the name"
 scheme = "MARKERSCHEMEWORDm5n4b3v2c1"
 add("word in front of a value", f"Authorization: {scheme} kF3x9Qm2LpA8vR7tYw1ZcB5nHd0JeUsG", [("the word", scheme[-14:].encode())])
 
+# 7 hex of JSON with two hidden fields, no options
+token = "MARKERHEXTOKENr5Tg6Yh7Uj8Ik9"
+second = "MARKERHEXSECONDw2Se3Dr4Ft5Gy6"
+inner = json.dumps({"user_id": 1, "csrf_token": token, "pad": fill[:400], "api_secret": second, "tail": fill}).encode()
+add("hex of json with hidden fields", inner.hex(), [("first decoded token", token[-14:].encode()), ("second decoded token", second[-14:].encode()), ("decoded middle", inner[len(inner) // 2 + 40:][:20]), ("hex text", inner.hex()[:60].encode())], flags=("",))
+
+# 8 Rails signed value, tried against the list of known secrets
+sig = os.urandom(64)
+data = base64.b64encode(json.dumps({"user": "alice"}).encode()).decode()
+add("rails signed value", f"{data}--{sig.hex()}", [("second half of the decoded signature", halves(sig)), ("signature text", sig.hex().encode())], flags=("--known-secrets",))
+
 index = 0
 for name, text, needles, flags in cases:
     for flag in flags:

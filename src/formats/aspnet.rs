@@ -43,7 +43,10 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
         Protection::Encrypted,
     )
     .summary("encrypted: only the holder of the key ring can read it");
-    candidate.fact(format!("key id {}", guid(&bytes[4..20])));
+    candidate.fact(format!(
+        "key id {}",
+        crate::content::label(&guid(&bytes[4..20]), subject.context.reveal)
+    ));
     candidate.fact(format!("{} bytes of content", bytes.len() - 20));
     candidate.fact("what is inside (a sign-in ticket, a session id, an anti-forgery token), and when it ends, cannot be seen");
     Some(candidate)

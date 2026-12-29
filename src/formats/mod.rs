@@ -12,7 +12,9 @@ pub mod opaque;
 mod phoenix;
 mod rails;
 mod readable;
+mod remember;
 mod serialized;
+mod tornado;
 
 use miniz_oxide::inflate::TINFLStatus;
 use miniz_oxide::inflate::core::{DecompressorOxide, decompress, inflate_flags};
@@ -46,6 +48,9 @@ pub fn detect(subject: &Subject) -> Vec<Candidate> {
         found.extend(laravel::detect(subject));
         found.extend(phoenix::detect(subject));
         found.extend(aspnet::detect(subject));
+        found.extend(remember::spring(subject));
+        found.extend(remember::symfony(subject));
+        found.extend(tornado::detect(subject));
         found.extend(serialized::detect(subject));
         found.extend(generic::detect(subject));
         found.extend(readable::detect(subject));
@@ -136,6 +141,17 @@ pub fn attach(candidate: &mut Candidate, json: &Json, reveal: bool) {
         candidate.fact("more fields than are shown here");
     }
     readable_personal(candidate);
+}
+
+/// The same for a value whose text is the content itself, such as plain JSON: the names of its fields are pieces of what
+/// was pasted, so they are shown only when it is asked for.
+pub fn attach_literal(candidate: &mut Candidate, json: &Json, reveal: bool) {
+    attach(candidate, json, reveal);
+    if !reveal {
+        for (number, field) in candidate.fields.iter_mut().enumerate() {
+            field.name = format!("field {}", number + 1);
+        }
+    }
 }
 
 pub fn readable_personal(candidate: &mut Candidate) {

@@ -56,16 +56,20 @@ fn paste_in_pieces(pieces: &[(&str, u64)]) -> String {
             .unwrap()
     };
     let home = tempfile::tempdir().unwrap();
-    let mut shell = std::process::Command::new("/bin/sh")
+    let mut shell = std::process::Command::new("/bin/sh");
+    shell
         .stdin(open())
         .stdout(open())
         .stderr(open())
+        .current_dir(home.path())
         .env_clear()
         .env("HOME", home.path())
         .env("PATH", "/usr/bin:/bin")
-        .env("TERM", "xterm")
-        .spawn()
-        .unwrap();
+        .env("TERM", "xterm");
+    if let Ok(profile) = std::env::var("LLVM_PROFILE_FILE") {
+        shell.env("LLVM_PROFILE_FILE", profile);
+    }
+    let mut shell = shell.spawn().unwrap();
     let mut terminal = std::fs::File::from(master);
     let seen = Arc::new(Mutex::new(Vec::new()));
     let reader = {
@@ -580,7 +584,7 @@ fn cookies_that_are_not_sessions_get_no_weak_point() {
     ];
     for line in lines {
         let result = run(&[], &line);
-        assert_eq!(result.code, Some(0), "{line}\n{}", result.stdout);
+        assert_eq!(result.code, Some(4), "{line}\n{}", result.stdout);
     }
     let (_, values, text) = json(
         &[],

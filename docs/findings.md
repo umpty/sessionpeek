@@ -51,6 +51,8 @@ Every finding has a fixed identifier, a severity and a text. The identifier and 
 | SP-PICKLE | weak | A pickled Python object |
 | SP-RAILS-CBC | note | The older AES-CBC form of a Rails cookie |
 | SP-RAILS-MARSHAL | note | A signed Rails cookie that holds Ruby Marshal data |
+| SP-REMEMBER-MD5 | weak | A remember-me cookie of Spring Security with an MD5 hash |
+| SP-REMEMBER-TOKEN | note | A remember-me cookie that works until its end time and cannot be taken back one by one |
 | SP-READABLE-PERSONAL | note | Personal data in a value that anybody holding it can read |
-| SP-UNSIGNED-READABLE | weak | Text, JSON or a PHP array that anybody can read and change, with nothing that signs it |
+| SP-UNSIGNED-READABLE | weak | Text, JSON or a PHP array that anybody can read, in which no signature was recognised |
 | SP-SECRET-KNOWN | weak | The signing secret is in the list of `--known-secrets` |

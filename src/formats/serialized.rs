@@ -165,7 +165,7 @@ fn bytes_of(value: &str) -> Option<Zeroizing<Vec<u8>>> {
         .is_some_and(|start| start.eq_ignore_ascii_case("aced0005"))
         && let Some(bytes) = b64::hex_decode(value)
     {
-        return Some(Zeroizing::new(bytes));
+        return Some(bytes);
     }
     b64::decode(value, Alphabet::Either)
 }
@@ -191,7 +191,7 @@ pub(super) fn php(value: &str) -> Option<Finding> {
     } else {
         Some(Finding::weak(
             "SP-UNSIGNED-READABLE",
-            "a serialized PHP array: it is readable, nothing in it signs it, and unserialize() on a value that anybody can change is not safe to rely on. If another cookie or header signs it, this does not apply",
+            "a serialized PHP array: it is readable, no signature was recognised in it, and unserialize() on a value that anybody can change is not safe to rely on",
         ))
     }
 }
