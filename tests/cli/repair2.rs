@@ -255,7 +255,7 @@ fn a_signed_value_of_tornado_is_named_and_its_secret_is_found_when_it_is_listed(
         assert_eq!(first["format"], "tornado", "{text}");
         if version == 2 {
             assert_eq!(first["confidence"], "certain", "{text}");
-            let listed = row["secret"] == "secret";
+            let listed = row["listed"] == true;
             assert_eq!(
                 ids(&values[0]).contains(&"SP-SECRET-KNOWN".to_owned()),
                 listed,
