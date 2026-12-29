@@ -372,7 +372,7 @@ fn an_unreadable_value_does_not_become_a_format() {
 fn escape_codes_and_invisible_characters_in_a_value_are_written_out() {
     let header = "eyJhbGciOiAiSFMyNTYiLCAia2lkIjogImFcdTAwMWJbMzFtXG5iXHUyMDJlYyJ9";
     let claims = "eyJzdWIiOiAieFx1MDAxYlsySlx1MjAyZSIsICJyb2xlIjogImFcdTAwMWJbMzFtXHUyMDJlIiwgImV4cCI6IDQxMDI0NDQ4MDAsICJpc3MiOiAiYSIsICJhdWQiOiAiYiJ9";
-    let result = run(&[], &format!("{header}.{claims}.c2ln"));
+    let result = run(&["--reveal"], &format!("{header}.{claims}.c2ln"));
     assert!(result.stdout.contains("JWT"), "{}", result.stdout);
     for output in [&result.stdout, &result.stderr] {
         assert!(
@@ -401,7 +401,7 @@ fn a_cookie_that_is_not_known_to_be_a_session_is_not_called_weak() {
     );
     assert!(!result.stdout.contains("weak SP-"), "{}", result.stdout);
     let result = run(&[], "Set-Cookie: theme=dark; Path=/");
-    assert_eq!(result.code, Some(0), "{}", result.stdout);
+    assert_eq!(result.code, Some(4), "{}", result.stdout);
     assert!(
         result
             .stdout
@@ -423,7 +423,7 @@ fn a_line_that_deletes_a_cookie_has_no_weak_point_and_no_value() {
         "Set-Cookie: sid=deleted; Max-Age=0",
     ] {
         let result = run(&[], line);
-        assert_eq!(result.code, Some(0), "{line}\n{}", result.stdout);
+        assert_eq!(result.code, Some(4), "{line}\n{}", result.stdout);
         assert!(
             result.stdout.contains("deletes the cookie"),
             "{}",
@@ -431,7 +431,7 @@ fn a_line_that_deletes_a_cookie_has_no_weak_point_and_no_value() {
         );
     }
     let result = run(&[], "Set-Cookie: sid=; Path=/");
-    assert_eq!(result.code, Some(0), "{}", result.stdout);
+    assert_eq!(result.code, Some(4), "{}", result.stdout);
     assert!(
         result.stdout.contains("the cookie has no value"),
         "{}",

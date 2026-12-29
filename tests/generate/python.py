@@ -23,7 +23,7 @@ def payload(i):
 def write(name, rows):
     with open(os.path.join(OUT, name + ".jsonl"), "w") as f:
         for row in rows:
-            f.write(json.dumps(row, sort_keys=True, default=lambda value: value.decode()) + "\n")  # lgtm[py/clear-text-storage-sensitive-data]
+            f.write(json.dumps(row, sort_keys=True, default=lambda value: value.decode()) + "\n")
 
 
 def flask_rows():

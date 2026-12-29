@@ -3,3 +3,4 @@
 /NOTICES
 dist/
 target/
+*.profraw

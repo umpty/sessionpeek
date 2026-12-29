@@ -4,5 +4,6 @@ mod hostile;
 mod prompt;
 mod random;
 mod repair;
+mod repair2;
 mod safety;
 mod usage;

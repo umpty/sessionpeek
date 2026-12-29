@@ -1,8 +1,9 @@
 //! Shapes that name no framework: base64 of JSON, plain JSON, a signature cookie, and HTTP Basic credentials.
 
-use super::{Parsed, Subject, attach, parse_json, too_deep_fact};
+use super::{Parsed, Subject, attach, attach_literal, parse_json, too_deep_fact};
 use crate::b64::{self, Alphabet};
 use crate::content::{self, Rendered};
+use crate::json::Json;
 use crate::model::{Candidate, Confidence, Finding, Protection};
 
 pub(super) fn detect(subject: &Subject) -> Vec<Candidate> {
@@ -13,9 +14,9 @@ pub(super) fn detect(subject: &Subject) -> Vec<Candidate> {
         if let Parsed::Json(json) = &parsed {
             let mut candidate =
                 Candidate::new("json", "JSON text", Confidence::Likely, Protection::Plain)
-                    .summary("plain, no signature in this value: anybody can read and write it");
-            attach(&mut candidate, json, subject.context.reveal);
-            candidate.find(unsigned("plain JSON"));
+                    .summary("plain, and no signature recognised in it: anybody can read it");
+            attach_literal(&mut candidate, json, subject.context.reveal);
+            unsigned(&mut candidate, json, "plain JSON");
             found.push(candidate);
         }
         return found;
@@ -30,9 +31,9 @@ pub(super) fn detect(subject: &Subject) -> Vec<Candidate> {
             Confidence::Likely,
             Protection::Plain,
         )
-        .summary("plain, no signature in this value: anybody can read and write it");
-        attach(&mut candidate, &json, subject.context.reveal);
-        candidate.find(unsigned("JSON with j: in front"));
+        .summary("plain, and no signature recognised in it: anybody can read it");
+        attach_literal(&mut candidate, &json, subject.context.reveal);
+        unsigned(&mut candidate, &json, "JSON with j: in front");
         return vec![candidate];
     }
     if value.len() >= 8
@@ -43,9 +44,9 @@ pub(super) fn detect(subject: &Subject) -> Vec<Candidate> {
     {
         let mut candidate =
             Candidate::new("json", "Hex of JSON", Confidence::Likely, Protection::Plain)
-                .summary("plain, no signature in this value: anybody can read and write it");
+                .summary("plain, and no signature recognised in it: anybody can read it");
         attach(&mut candidate, &json, subject.context.reveal);
-        candidate.find(unsigned("hex of JSON"));
+        unsigned(&mut candidate, &json, "hex of JSON");
         return vec![candidate];
     }
     if let Some(bytes) = b64::decode(value, Alphabet::Either)
@@ -53,9 +54,15 @@ pub(super) fn detect(subject: &Subject) -> Vec<Candidate> {
     {
         let parsed = parse_json(&bytes);
         if let Parsed::Json(json) = &parsed {
-            let mut candidate = Candidate::new("base64-json", "Base64 of JSON", Confidence::Likely, Protection::Plain)
-                .summary("readable by anybody, and no signature is in this value: unsigned unless another cookie or header signs it");
+            let mut candidate = Candidate::new(
+                "base64-json",
+                "Base64 of JSON",
+                Confidence::Likely,
+                Protection::Plain,
+            )
+            .summary("readable by anybody, and no signature recognised in it");
             attach(&mut candidate, json, subject.context.reveal);
+            signature_field(&mut candidate, json);
             candidate.fact("a framework such as cookie-session keeps the signature in a second cookie, named like this one with .sig added");
             found.push(candidate);
         } else if matches!(parsed, Parsed::TooDeep | Parsed::TooLarge) {
@@ -84,13 +91,34 @@ pub(super) fn detect(subject: &Subject) -> Vec<Candidate> {
     found
 }
 
-fn unsigned(what: &str) -> Finding {
-    Finding::weak(
+fn signature_field(candidate: &mut Candidate, json: &Json) -> bool {
+    let signed = [
+        "sig",
+        "signature",
+        "mac",
+        "hmac",
+        "hash",
+        "digest",
+        "checksum",
+    ]
+    .iter()
+    .any(|name| json.get(name).is_some());
+    if signed {
+        candidate.fact("a field of it is named like a signature, which cannot be checked here");
+    }
+    signed
+}
+
+fn unsigned(candidate: &mut Candidate, json: &Json, what: &str) {
+    if signature_field(candidate, json) {
+        return;
+    }
+    candidate.find(Finding::weak(
         "SP-UNSIGNED-READABLE",
         format!(
-            "the value is {what} and nothing in it signs it: whoever has it can read it and change what it says. If another cookie or header signs it, this does not apply"
+            "the value is {what} and no signature was recognised in it: if nothing outside it signs it, whoever has it can read it and change what it says"
         ),
-    )
+    ));
 }
 
 pub(super) fn basic(subject: &Subject) -> Vec<Candidate> {

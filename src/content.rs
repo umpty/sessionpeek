@@ -111,10 +111,74 @@ pub fn render(json: &Json, reveal: bool) -> Rendered {
     rendered
 }
 
+const ALGORITHMS: &[&str] = &[
+    "none",
+    "HS256",
+    "HS384",
+    "HS512",
+    "RS256",
+    "RS384",
+    "RS512",
+    "ES256",
+    "ES384",
+    "ES512",
+    "ES256K",
+    "PS256",
+    "PS384",
+    "PS512",
+    "EdDSA",
+    "Ed25519",
+    "Ed448",
+    "RSA1_5",
+    "RSA-OAEP",
+    "RSA-OAEP-256",
+    "A128KW",
+    "A192KW",
+    "A256KW",
+    "dir",
+    "ECDH-ES",
+    "ECDH-ES+A128KW",
+    "ECDH-ES+A192KW",
+    "ECDH-ES+A256KW",
+    "A128GCMKW",
+    "A192GCMKW",
+    "A256GCMKW",
+    "PBES2-HS256+A128KW",
+    "PBES2-HS384+A192KW",
+    "PBES2-HS512+A256KW",
+    "A128GCM",
+    "A192GCM",
+    "A256GCM",
+    "A128CBC-HS256",
+    "A192CBC-HS384",
+    "A256CBC-HS512",
+];
+
+/// A text taken from the value that is shown only when it is asked for: its length otherwise.
+pub fn label(text: &str, reveal: bool) -> String {
+    if reveal {
+        text::name(text)
+    } else {
+        format!("hidden ({} characters)", text.chars().count())
+    }
+}
+
+/// The name of an algorithm: the registered names are not secret, any other text is taken from the value.
+pub fn algorithm(name: &str, reveal: bool) -> String {
+    if ALGORITHMS.contains(&name) {
+        name.to_owned()
+    } else {
+        label(name, reveal)
+    }
+}
+
 /// A name of a field that is itself a secret is hidden like a value.
-fn safe_key(key: &str) -> String {
+pub fn safe_key(key: &str) -> String {
     let length = key.chars().count();
-    if length > 40 || looks_like_token(key) || key.contains(['$', ':', '@', '/']) {
+    let mixed = length >= 8
+        && key.bytes().any(|byte| byte.is_ascii_digit())
+        && key.bytes().any(|byte| byte.is_ascii_alphabetic());
+    if length > 40 || mixed || looks_like_token(key) || key.contains(['$', ':', '@', '/']) {
         format!("hidden key ({length} characters)")
     } else {
         text::name(key)

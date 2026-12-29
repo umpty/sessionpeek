@@ -4,9 +4,9 @@ use zeroize::Zeroizing;
 
 use super::{Parsed, Subject, attach, parse_json, too_deep_fact};
 use crate::b64::{self, Alphabet};
+use crate::content;
 use crate::json::Json;
 use crate::model::{Candidate, Confidence, Finding, Mac, Protection, Scheme, Verifier};
-use crate::text;
 use crate::time::{self, MAX_TIME};
 
 const DAY: i64 = 86_400;
@@ -24,7 +24,7 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
         return None;
     }
     if parts.len() == 5 {
-        return encrypted(&header, &parts);
+        return encrypted(&header, &parts, subject.context.reveal);
     }
     let algorithm = header.get("alg").and_then(Json::text);
     if header.get("alg").is_none() && header.get("typ").and_then(Json::text) != Some("JWT") {
@@ -46,7 +46,7 @@ fn signed(
     standard_alphabet: bool,
 ) -> Option<Candidate> {
     let context = subject.context;
-    let shown_algorithm = text::name(algorithm.unwrap_or("none"));
+    let shown_algorithm = content::algorithm(algorithm.unwrap_or("none"), context.reveal);
     let unsigned = algorithm.is_none_or(|name| name.eq_ignore_ascii_case("none"))
         || signature.as_ref().is_some_and(|bytes| bytes.is_empty());
     let mut candidate = if unsigned {
@@ -79,10 +79,11 @@ fn signed(
         candidate.fact("the payload is not JSON: it is signed data of another kind");
     }
 
-    header_facts(&mut candidate, header);
+    header_facts(&mut candidate, header, context.reveal);
     algorithm_findings(
         &mut candidate,
         algorithm,
+        context.reveal,
         signature.as_ref().map(|bytes| bytes.len()),
     );
     if standard_alphabet {
@@ -94,7 +95,10 @@ fn signed(
         repeated.extend(claims.repeated_names());
     }
     if !repeated.is_empty() {
-        let names: Vec<String> = repeated.iter().map(|name| text::name(name)).collect();
+        let names: Vec<String> = repeated
+            .iter()
+            .map(|name| content::safe_key(name))
+            .collect();
         candidate.find(Finding::weak(
             "SP-JWT-DUP",
             format!(
@@ -145,12 +149,12 @@ fn mac_for(algorithm: &str) -> Option<Mac> {
     }
 }
 
-fn header_facts(candidate: &mut Candidate, header: &Json) {
+fn header_facts(candidate: &mut Candidate, header: &Json, reveal: bool) {
     if header.get("typ").is_none() {
         candidate.find(Finding::note("SP-JWT-NO-TYP", "no typ in the header: a token of another kind from the same issuer cannot be told apart (RFC 8725, section 3.11)"));
     }
     if let Some(kid) = header.get("kid").and_then(Json::text) {
-        candidate.fact(format!("key id {}", text::name(kid)));
+        candidate.fact(format!("key id {}", content::label(kid, reveal)));
         if kid.contains(['/', '\\', '\'', '"', ';', '%', '`', '$']) || kid.contains("..") {
             candidate.find(Finding::note(
                 "SP-JWT-KID",
@@ -182,13 +186,14 @@ fn header_facts(candidate: &mut Candidate, header: &Json) {
 fn algorithm_findings(
     candidate: &mut Candidate,
     algorithm: Option<&str>,
+    reveal: bool,
     signature_length: Option<usize>,
 ) {
     let Some(algorithm) = algorithm else {
         candidate.find(Finding::weak("SP-JWT-NO-ALG", "the header names no algorithm (it is missing or null): there is nothing to say how the token is signed, and a server that guesses may accept it unsigned"));
         return;
     };
-    let shown = text::name(algorithm);
+    let shown = content::algorithm(algorithm, reveal);
     if algorithm.eq_ignore_ascii_case("none") {
         candidate.find(Finding::weak(
             "SP-JWT-NONE",
@@ -318,7 +323,7 @@ fn expiry_facts(candidate: &mut Candidate, expiry: f64, issued: Option<f64>, now
     }
 }
 
-fn encrypted(header: &Json, parts: &[&str]) -> Option<Candidate> {
+fn encrypted(header: &Json, parts: &[&str], reveal: bool) -> Option<Candidate> {
     let encryption = header.get("enc")?.text()?;
     let mut candidate = Candidate::new("jwe", "JWE", Confidence::Certain, Protection::Encrypted)
         .summary("encrypted: only the header can be read");
@@ -329,15 +334,21 @@ fn encrypted(header: &Json, parts: &[&str]) -> Option<Candidate> {
         candidate.confidence = Confidence::Likely;
         candidate.fact("a part is not valid base64url");
     }
-    candidate.fact(format!("content encrypted with {}", text::name(encryption)));
+    candidate.fact(format!(
+        "content encrypted with {}",
+        content::algorithm(encryption, reveal)
+    ));
     if let Some(algorithm) = header.get("alg").and_then(Json::text) {
-        candidate.fact(format!("key wrapped with {}", text::name(algorithm)));
+        candidate.fact(format!(
+            "key wrapped with {}",
+            content::algorithm(algorithm, reveal)
+        ));
         if algorithm == "RSA1_5" {
             candidate.find(Finding::note("SP-JWE-RSA1_5", "RSA1_5 is open to guessing attacks on the padding: use RSA-OAEP (RFC 8725, section 3.3)"));
         }
     }
     if let Some(kid) = header.get("kid").and_then(Json::text) {
-        candidate.fact(format!("key id {}", text::name(kid)));
+        candidate.fact(format!("key id {}", content::label(kid, reveal)));
     }
     candidate.fact("the content, and whether the server checks who sent it, cannot be seen");
     Some(candidate)

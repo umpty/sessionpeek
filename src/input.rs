@@ -100,8 +100,12 @@ impl Drop for Restore<'_> {
 /// How long the terminal has to be silent before a paste counts as finished.
 const SILENCE_TENTHS: u8 = 5;
 
+/// The same, inside a paste that has a start mark and is waited for until its end mark.
+const MARKED_SILENCE_TENTHS: u8 = 30;
+
 /// Asks for a paste on the terminal and shows nothing of what is typed or pasted. The paste is read until the
-/// terminal has been silent for a moment, and what is left is thrown away before the terminal is given back.
+/// terminal has been silent for a moment, or to the end mark of a marked paste. A paste that is too large, or that holds
+/// a control-D, is still read to its end and thrown away, and what is left is thrown away before the terminal is given back.
 pub fn ask(prompt: &str) -> Result<Secret, InputError> {
     let fd = stdio::stdin();
     let original = termios::tcgetattr(fd)
@@ -119,13 +123,20 @@ pub fn ask(prompt: &str) -> Result<Secret, InputError> {
     let _ = write!(err, "\x1b[?2004h{prompt}");
     let _ = err.flush();
     let mut value = Zeroizing::new(Vec::with_capacity(MAX_INPUT + 1));
-    let mut chunk = Zeroizing::new([0u8; 4096]);
+    let mut chunk = Zeroizing::new([0u8; 256]);
     let mut timed = false;
     let mut pasting = false;
+    let mut ending: Option<Result<(), InputError>> = None;
     let mut escape: Vec<u8> = Vec::new();
+    let wait_for_silence = |tenths: u8| {
+        let mut waiting = quiet.clone();
+        waiting.special_codes[SpecialCodeIndex::VMIN] = 0;
+        waiting.special_codes[SpecialCodeIndex::VTIME] = tenths;
+        let _ = termios::tcsetattr(fd, OptionalActions::Now, &waiting);
+    };
     let outcome = 'read: loop {
         let count = match rustix::io::read(fd, &mut chunk[..]) {
-            Ok(0) => break Ok(()),
+            Ok(0) => break ending.take().unwrap_or(Ok(())),
             Ok(count) => count,
             Err(rustix::io::Errno::INTR) => continue,
             Err(error) => break Err(InputError::Unreadable(io::Error::from(error).kind())),
@@ -136,15 +147,22 @@ pub fn ask(prompt: &str) -> Result<Secret, InputError> {
                 if escape.len() >= 3 && (0x40..=0x7e).contains(&byte) || escape.len() > 8 {
                     match escape.as_slice() {
                         b"\x1b[200~" => pasting = true,
-                        b"\x1b[201~" => break 'read Ok(()),
+                        b"\x1b[201~" => break 'read ending.take().unwrap_or(Ok(())),
                         _ => {}
                     }
                     escape.clear();
                 }
                 continue;
             }
+            if ending.is_some() {
+                continue;
+            }
             match byte {
                 3 => break 'read Err(InputError::Cancelled),
+                4 if pasting => {
+                    ending = Some(Ok(()));
+                    wait_for_silence(MARKED_SILENCE_TENTHS);
+                }
                 4 => break 'read Ok(()),
                 b'\n' | b'\r' => {
                     if value.last().is_some_and(|last| *last != b'\n') {
@@ -152,10 +170,7 @@ pub fn ask(prompt: &str) -> Result<Secret, InputError> {
                     }
                     if !timed && !pasting && !value.is_empty() {
                         timed = true;
-                        let mut waiting = quiet.clone();
-                        waiting.special_codes[SpecialCodeIndex::VMIN] = 0;
-                        waiting.special_codes[SpecialCodeIndex::VTIME] = SILENCE_TENTHS;
-                        let _ = termios::tcsetattr(fd, OptionalActions::Now, &waiting);
+                        wait_for_silence(SILENCE_TENTHS);
                     }
                 }
                 0x7f | 0x08 => {
@@ -163,7 +178,14 @@ pub fn ask(prompt: &str) -> Result<Secret, InputError> {
                         value.pop();
                     }
                 }
-                _ if value.len() >= MAX_INPUT => break 'read Err(InputError::TooLarge),
+                _ if value.len() >= MAX_INPUT => {
+                    ending = Some(Err(InputError::TooLarge));
+                    wait_for_silence(if pasting {
+                        MARKED_SILENCE_TENTHS
+                    } else {
+                        SILENCE_TENTHS
+                    });
+                }
                 _ => value.push(byte),
             }
         }

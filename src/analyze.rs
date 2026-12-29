@@ -156,9 +156,9 @@ fn try_known(candidates: &mut [Candidate]) -> Option<KnownSecrets> {
     })
 }
 
-/// A line that deletes the cookie or has no value is not judged, and a cookie whose name does not say that it is a session
-/// is not called weak. Returns whether the answer can claim that nothing is weak: the format is known for certain, or the
-/// value is not a session.
+/// A line that deletes the cookie or has no value is not judged, and a value of an unknown format in a cookie whose name
+/// does not say that it is a session is not called weak. Returns whether the answer can claim that nothing is weak: only
+/// when the format was recognised for certain, and never because of a name.
 fn weigh(
     item: &Item,
     name: Option<&str>,
@@ -185,7 +185,10 @@ fn weigh(
             }
         }
     }
-    let other = name.is_some_and(|name| !session_like(name));
+    let recognised = candidates
+        .first()
+        .is_some_and(|candidate| candidate.confidence == Confidence::Certain);
+    let other = name.is_some_and(|name| !session_like(name)) && !recognised;
     if other && !empty {
         for candidate in candidates.iter_mut() {
             let (shape, rest): (Vec<Finding>, Vec<Finding>) =
@@ -207,11 +210,7 @@ fn weigh(
                 .to_owned(),
         );
     }
-    empty
-        || other
-        || candidates
-            .first()
-            .is_some_and(|candidate| candidate.confidence == Confidence::Certain)
+    recognised && !empty
 }
 
 const NAME_HINTS: &[(&str, &str)] = &[
@@ -310,17 +309,18 @@ const SESSION_WORDS: &[&str] = &[
     "sessid",
     "sessionid",
     "sid",
-    "auth",
-    "authtoken",
+    "ssid",
     "token",
     "jwt",
     "login",
-    "remember",
     "ticket",
     "credential",
     "credentials",
     "secret",
+    "identity",
+    "authorization",
 ];
+const SESSION_PIECES: &[&str] = &["session", "remember", "logged"];
 const OTHER_WORDS: &[&str] = &[
     "consent",
     "lang",
@@ -341,21 +341,47 @@ const OTHER_WORDS: &[&str] = &[
     "gid",
 ];
 
+/// The words of a name: split at anything that is not a letter or a digit, and at the change from small to capital letters.
+fn name_words(name: &str) -> Vec<Zeroizing<String>> {
+    let mut words = Vec::new();
+    let mut current = Zeroizing::new(String::new());
+    let mut previous: Option<char> = None;
+    for character in name.chars() {
+        if !character.is_ascii_alphanumeric() {
+            if !current.is_empty() {
+                words.push(std::mem::take(&mut current));
+            }
+            previous = None;
+            continue;
+        }
+        if character.is_ascii_uppercase()
+            && previous.is_some_and(|before| before.is_ascii_lowercase() || before.is_ascii_digit())
+            && !current.is_empty()
+        {
+            words.push(std::mem::take(&mut current));
+        }
+        current.push(character.to_ascii_lowercase());
+        previous = Some(character);
+    }
+    if !current.is_empty() {
+        words.push(current);
+    }
+    words
+}
+
 /// Whether the name of a cookie says that it holds a session: whole words, not pieces of words.
 fn session_like(name: &str) -> bool {
-    let lower = crate::text::lower(name);
-    let words: Vec<&str> = lower
-        .split(|character: char| !character.is_ascii_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .collect();
-    if words.iter().any(|word| OTHER_WORDS.contains(word)) {
+    let words = name_words(name);
+    if words
+        .iter()
+        .any(|word| OTHER_WORDS.contains(&word.as_str()))
+    {
         return false;
     }
     words.iter().any(|word| {
-        SESSION_WORDS.contains(word)
-            || word.ends_with("sessid")
-            || word.ends_with("sessionid")
-            || word.ends_with("session")
+        SESSION_WORDS.contains(&word.as_str())
+            || (word.len() >= 6 && SESSION_PIECES.iter().any(|piece| word.contains(piece)))
+            || (word.contains("auth") && !word.starts_with("author"))
     })
 }
 

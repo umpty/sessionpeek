@@ -2,7 +2,7 @@
 
 use zeroize::Zeroizing;
 
-use super::{Parsed, Subject, attach, opaque, parse_json, too_deep_fact};
+use super::{Parsed, Subject, attach_literal, opaque, parse_json, too_deep_fact};
 use crate::b64::{self, Alphabet};
 use crate::content;
 use crate::model::{Candidate, Confidence, Mac, Protection, Scheme, Verifier};
@@ -32,7 +32,7 @@ pub(super) fn detect(subject: &Subject) -> Option<Candidate> {
         too_deep_fact(&mut candidate, &parsed);
         candidate.summary = "signed, NOT encrypted: anybody who has it can read this".into();
         if let Parsed::Json(json) = &parsed {
-            attach(&mut candidate, json, subject.context.reveal);
+            attach_literal(&mut candidate, json, subject.context.reveal);
         } else {
             candidate.fact("the value after j: is not JSON");
         }
